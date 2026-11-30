@@ -513,10 +513,11 @@ function removeTrigger() {
 // GOOGLE DRIVE BACKUP
 // Copies attachments (incl. unloading photos), manifests (Excel) and the pickup /
 // unloading scan manifests into:
-//   <backup folder> / <final call date, else initial call date> / <request #> /
-// The backup folder is set in the app (Google Drive Backup page). A request folder
-// moves to the new date folder when its final call date is set or changed. Files
-// deleted in the app stay in Drive.
+//   <backup folder> / <Arrived Pickup date> / <request #> /
+// Only requests the driver has arrived at pickup for are sent by the app; the others
+// wait until the driver taps Arrived at pickup. The backup folder is set in the app
+// (Google Drive Backup page). A request folder moves to the new date folder when its
+// Arrived Pickup time is corrected. Files deleted in the app stay in Drive.
 // ============================================================
 
 function runDriveBackup() {

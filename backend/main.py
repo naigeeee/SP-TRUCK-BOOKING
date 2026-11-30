@@ -10187,8 +10187,9 @@ async def sync_sheet_usage(request: Request):
 # Google Drive backup. The Google Apps Script (Code.gs, running as the sheet owner's
 # Google account) asks /api/sync/drive-backup/pending for files that are not in Drive
 # yet, downloads each one with the backup key and saves it under
-#   <backup folder> / <final call date, else initial call date> / <request #> /
-# then reports back. Attachments (incl. unloading photos), the manifest (Excel), the
+#   <backup folder> / <Arrived Pickup date> / <request #> /
+# then reports back. A request is only backed up once the driver has tapped Arrived at
+# pickup (its files wait until then). Attachments (incl. unloading photos), the manifest (Excel), the
 # pickup scan manifest (after pickup scanning ends) and the unloading scan manifest
 # (after unloading ends) are copied. Files deleted in the app stay in Drive.
 # ---------------------------------------------------------------------------
@@ -10226,9 +10227,17 @@ def _drive_require_key(request):
         raise HTTPException(401, "Backup key missing or wrong - copy the key from Google Drive Backup in the app into Code.gs")
 
 def _drive_date_folder(r):
-    v = r.get("final_call_datetime") or r.get("call_datetime")
+    """The request's date folder in Drive: its Arrived Pickup date (GMT+8). None while the
+    driver has not arrived at pickup yet - such requests are not backed up."""
+    v = r.get("arrived_pickup_datetime")
     s = str(to_gmt8(v) or "") if v else ""
-    return s[:10] if re.match(r"^\d{4}-\d{2}-\d{2}", s) else "No call date"
+    return s[:10] if re.match(r"^\d{4}-\d{2}-\d{2}", s) else None
+
+def _drive_eligible_ids():
+    """Requests whose files are backed up: those with an Arrived Pickup time."""
+    if LOCAL_MODE:
+        return {r["id"] for r in _store["truck_requests"] if r.get("arrived_pickup_datetime")}
+    return {r["id"] for r in db_q("SELECT id FROM truck_requests WHERE arrived_pickup_datetime IS NOT NULL")}
 
 def _drive_state():
     """{item_key: row} and {request_id: folder row} of what is in Drive."""
@@ -10278,7 +10287,10 @@ def _drive_expected():
     for r in scan_rows:
         if r.get("unload_scan_closed_at"):
             out.append(("unl:%s" % r["id"], r["id"], "unl", str(to_gmt8(r.get("unload_scan_closed_at"))), None, 0))
-    return out
+    # Only requests the driver has arrived at pickup for are backed up (the date folder
+    # is the Arrived Pickup date); the others wait until then.
+    ok_ids = _drive_eligible_ids()
+    return [e for e in out if e[1] in ok_ids]
 
 def _drive_requests(ids):
     ids = [i for i in set(ids) if i]
@@ -10286,8 +10298,8 @@ def _drive_requests(ids):
         return {}
     if LOCAL_MODE:
         return {r["id"]: row2d(dict(r)) for r in _store["truck_requests"] if r["id"] in ids}
-    return {r["id"]: r for r in db_q("""SELECT id, request_number, trip_id, final_call_datetime, call_datetime
-        FROM truck_requests WHERE id IN %s""", ([int(i) for i in ids],))}
+    return {r["id"]: r for r in db_q("""SELECT id, request_number, trip_id, final_call_datetime, call_datetime,
+        arrived_pickup_datetime FROM truck_requests WHERE id IN %s""", ([int(i) for i in ids],))}
 
 def _drive_file_name(kind, req, default):
     rn = str(req.get("request_number") or "request-%s" % req.get("id"))
@@ -10328,7 +10340,7 @@ def _drive_pending(limit_files=DRIVE_BATCH_FILES, limit_bytes=DRIVE_BATCH_BYTES)
     batch, by_rid, n, nbytes = [], {}, 0, 0
     for key, rid, kind, ver, name, size, old_id in todo:
         r = reqs.get(rid)
-        if not r:
+        if not r or not _drive_date_folder(r):
             continue
         if n >= limit_files or (n and nbytes + size > limit_bytes):
             break
@@ -10344,12 +10356,13 @@ def _drive_pending(limit_files=DRIVE_BATCH_FILES, limit_bytes=DRIVE_BATCH_BYTES)
                            "url": f"/api/sync/drive-backup/file?key={quote(key)}"})
         n += 1
         nbytes += size
-    # Folders to move: everything already in Drive, but the request's date changed.
+    # Folders to move: already in Drive, but the request's Arrived Pickup date changed.
+    # (If Arrived Pickup was cleared - e.g. the driver was removed - the folder stays put.)
     for rid, fo in folders.items():
         if rid in by_rid or len(batch) >= limit_files + 20:
             continue
         r = reqs.get(rid)
-        if r and _drive_date_folder(r) != fo.get("date_folder"):
+        if r and _drive_date_folder(r) and _drive_date_folder(r) != fo.get("date_folder"):
             batch.append({"request_id": rid, "request_number": r.get("request_number") or f"request-{rid}",
                           "date_folder": _drive_date_folder(r), "folder_id": fo.get("drive_folder_id"), "items": []})
     return batch, {"expected": len(exp), "waiting": waiting, "failed": failed,
