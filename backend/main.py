@@ -3318,7 +3318,7 @@ def get_request(rid: int, request: Request):
                 if res.get("assigned_truck_id") and res.get("status_id") in (2, 3, 4, 5, 7):
                     peers = [x for x in _store["truck_requests"] if x.get("assigned_truck_id") == res["assigned_truck_id"]]
                     res["trip_id"] = resolve_trip_id(res, peers)
-                return _request_view_extras(res)
+                return _ov_viewer(_request_view_extras(res), request)
         raise HTTPException(404, "Not found")
     item = db_1("""SELECT tr.*, a.name as account_name, d.name as department_name,
         po.name as origin_port_name, pd.name as destination_port_name,
@@ -3339,7 +3339,16 @@ def get_request(rid: int, request: Request):
             account_id, assigned_truck_id FROM truck_requests WHERE assigned_truck_id=%s""",
             (item["assigned_truck_id"],))
         item["trip_id"] = resolve_trip_id(item, peers)
-    return _request_view_extras(row2d(item))
+    return _ov_viewer(_request_view_extras(row2d(item)), request)
+
+def _ov_viewer(r, request):
+    """Whether the person viewing may approve / reject this trip's pending override bags."""
+    rv = ((r.get("override_review") or {}).get("review") or {})
+    try:
+        r["override_can_decide"] = bool(rv) and rv.get("status") == "pending" and _ov_can_decide(get_user(request))
+    except Exception:
+        r["override_can_decide"] = False
+    return r
 
 def _scan_qty_summary(r):
     """Scan counts for the request view, for this request only.
@@ -3401,6 +3410,10 @@ def _request_view_extras(r):
     """Fields the request view popup shows beside the stored columns: truck plate,
     vendor, driver, delivered date and the foul-trip approver's name."""
     _geo_out([r])
+    try:
+        r["override_review"] = _ov_state(trip_base(r.get("trip_id")) or f"req-{r.get('id')}")
+    except Exception:
+        r["override_review"] = {"count": 0, "status": "none", "bags": [], "review": None}
     r["plate_number"] = _truck_plate(r.get("assigned_truck_id")) if r.get("assigned_truck_id") else ""
     vid = r.get("vendor_id")
     if not vid and r.get("assigned_truck_id"):
@@ -5853,16 +5866,8 @@ def _driver_public(d):
             "driver_phone": d.get("driver_phone") or "", "vendor_name": d.get("vendor_name") or "",
             "truck_id": d.get("truck_id"), "plate_number": plate or "",
             "truck_type_id": d.get("truck_type_id"), "truck_type_name": d.get("truck_type_name") or "",
-            "has_override_code": bool(d.get("override_hash")),
             "is_active": bool(d.get("is_active", 1))}
 
-OVERRIDE_CODE_RE = re.compile(r"[A-Za-z0-9]{4,32}")
-
-def _clean_override_code(raw):
-    code = str(raw or "").strip()
-    if not OVERRIDE_CODE_RE.fullmatch(code):
-        raise HTTPException(400, "Override code must be 4-32 letters or numbers")
-    return code
 
 def _driver_rows(vid=None, active_only=False):
     if LOCAL_MODE:
@@ -6284,6 +6289,130 @@ def _scan_kind_of(scans, bag):
             return s.get("scan_kind") or "original"
     return None
 
+# --- Override bags (not on the manifest): approved or rejected by the office -------------
+# The driver confirms each unknown bag on the pickup scan. Before the pickup scan can be
+# ended, the trip's override bags are sent for approval (in-website alert / Google Chat to
+# the roles ticked for "Override approval request"). An internal user approves or rejects
+# them (with a reason). A decision covers exactly the bags it was asked for: if more are
+# scanned afterwards, a new request is needed. Rejected bags are not accepted at unloading.
+OV_REASON_MAX = 1000
+OV_ALERT = "override_request"
+
+def _ov_bags(base):
+    out, seen = [], set()
+    for sc in _pickup_scans(base):
+        if (sc.get("scan_kind") or "original") == "override":
+            b = str(sc.get("bag_id") or "")
+            if b.lower() not in seen:
+                seen.add(b.lower())
+                out.append(b)
+    return out
+
+def _ov_reviews(base):
+    if LOCAL_MODE:
+        return [dict(r) for r in reversed(_store.get("override_reviews", [])) if r.get("trip_base") == base]
+    try:
+        return db_q("SELECT * FROM override_reviews WHERE trip_base=%s ORDER BY id DESC", (base,))
+    except Exception:
+        return []
+
+def _ov_review(rv_id):
+    if LOCAL_MODE:
+        return next((dict(r) for r in _store.get("override_reviews", []) if r.get("id") == rv_id), None)
+    return db_1("SELECT * FROM override_reviews WHERE id=%s", (rv_id,))
+
+def _ov_bag_list(rv):
+    try:
+        v = json.loads(rv.get("bags_json") or "[]")
+    except Exception:
+        v = []
+    return [str(x) for x in v] if isinstance(v, list) else []
+
+def _ov_pub(rv):
+    if not rv:
+        return None
+    bags = _ov_bag_list(rv)
+    return {"id": rv.get("id"), "trip_base": rv.get("trip_base"), "status": rv.get("status"),
+            "bags": bags, "count": len(bags), "requested_by": rv.get("requested_by") or "",
+            "requested_at": to_gmt8(rv.get("requested_at")),
+            "decided_by_name": rv.get("decided_by_name") or "", "decided_by_email": rv.get("decided_by_email") or "",
+            "decided_at": to_gmt8(rv.get("decided_at")), "reason": rv.get("reason") or ""}
+
+def _ov_state(base):
+    """Override bags of a trip and where their approval stands:
+    none (no override bags) | needed (not asked yet) | pending | approved | rejected |
+    stale (decided, but the bags changed since - ask again)."""
+    bags = _ov_bags(base) if base else []
+    revs = _ov_reviews(base) if base else []
+    rv = revs[0] if revs else None
+    if not bags:
+        return {"count": 0, "status": "none", "bags": [], "review": None}
+    if not rv:
+        status = "needed"
+    elif {b.lower() for b in _ov_bag_list(rv)} == {b.lower() for b in bags}:
+        status = rv.get("status") or "pending"
+    else:
+        status = "stale"
+    return {"count": len(bags), "status": status, "bags": bags, "review": _ov_pub(rv)}
+
+def _ov_rejected(base):
+    """Bags (lower case) of the trip's latest decision when it was a rejection."""
+    revs = _ov_reviews(base) if base else []
+    rv = revs[0] if revs else None
+    if rv and rv.get("status") == "rejected":
+        return {b.lower() for b in _ov_bag_list(rv)}
+    return set()
+
+def _ov_can_decide(u):
+    role = str((u or {}).get("role") or "")
+    if not role or is_vendor_role(role) or role in ("vendor", DRIVER_FLEET_ROLE, "new_user", "viewer"):
+        return False   # Viewer is read-only: it may see the request but never decide it
+    if role == "master_admin":
+        return True
+    try:
+        return role in (_web_config()["roles"].get(OV_ALERT) or [])
+    except Exception:
+        return False
+
+def _ov_create(base, key, bags, who):
+    rec = {"trip_base": base, "pickup_scan_key": key, "bags_json": json.dumps(bags), "status": "pending",
+           "requested_by": who, "requested_at": nows()}
+    if LOCAL_MODE:
+        lst = _store.setdefault("override_reviews", [])
+        rec["id"] = (lst[-1]["id"] + 1) if lst else 1
+        lst.append(rec)
+        return rec["id"]
+    return db_i("""INSERT INTO override_reviews (trip_base, pickup_scan_key, bags_json, status, requested_by, requested_at)
+        VALUES (%s,%s,%s,%s,%s,%s)""", (base, key, rec["bags_json"], "pending", who, rec["requested_at"]))
+
+def _ov_set_decision(rv_id, status, by_addr, by_name, reason):
+    when = nows()
+    if LOCAL_MODE:
+        for r in _store.get("override_reviews", []):
+            if r.get("id") == rv_id and r.get("status") == "pending":
+                r.update({"status": status, "decided_by_email": by_addr, "decided_by_name": by_name,
+                          "decided_at": when, "reason": reason or None})
+        return
+    db_x("""UPDATE override_reviews SET status=%s, decided_by_email=%s, decided_by_name=%s, decided_at=%s, reason=%s
+        WHERE id=%s AND status='pending'""", (status, by_addr, by_name, when, reason or None, rv_id))
+
+def _ov_note(base):
+    """Remark per override bag for the pickup scan manifest file."""
+    st = _ov_state(base)
+    rv = st.get("review") or {}
+    who = rv.get("decided_by_name") or rv.get("decided_by_email") or ""
+    if who and rv.get("decided_by_email") and rv.get("decided_by_email") != who:
+        who = f"{who} ({rv.get('decided_by_email')})"
+    if st["status"] == "approved":
+        txt = "override - accepted" + (f" (approved by {who})" if who else "")
+    elif st["status"] == "rejected":
+        txt = "override - rejected" + (f" by {who}" if who else "") + (f": {rv.get('reason')}" if rv.get("reason") else "")
+    elif st["status"] == "pending":
+        txt = "override - waiting for approval"
+    else:
+        txt = "override - not approved yet"
+    return {b.lower(): txt for b in st["bags"]}
+
 def _record_scan(table, values, trip_base_val=None, rid=None, bag=None):
     """Insert one scan row; returns False when that bag is already recorded."""
     if LOCAL_MODE:
@@ -6326,11 +6455,14 @@ def _unload_reference(row, trip_rows):
     trip_rows = trip_rows or [row]
     base = _scan_base(trip_rows)
     single = len({r.get("id") for r in trip_rows}) <= 1
+    rejected = _ov_rejected(base)
     out, seen = [], set()
     for s in _pickup_scans(base):
         rid = s.get("request_id")
         if rid == row.get("id") or (single and not rid):
             b = str(s.get("bag_id") or "")
+            if (s.get("scan_kind") or "") == "override" and b.lower() in rejected:
+                continue       # rejected by the office at pickup: not part of the load
             if b.lower() not in seen:
                 seen.add(b.lower())
                 out.append(b)
@@ -6379,7 +6511,10 @@ def _pickup_manual_ids(rows, scans=None):
     belong to any request without a manifest, so it blocks them all."""
     if scans is None:
         scans = _pickup_scans(_scan_base(rows))
-    loose = any(not s.get("request_id") for s in scans)
+    rejected = _ov_rejected(_scan_base(rows))
+    # A bag tied to no request blocks typed counts - unless the office rejected it (override).
+    loose = any(not s.get("request_id") and not ((s.get("scan_kind") or "") == "override"
+                                                 and str(s.get("bag_id") or "").lower() in rejected) for s in scans)
     out = []
     for r in rows:
         if _has_manifest(r.get("id")):
@@ -6448,6 +6583,7 @@ def _scan_summary(kind, rows, key, trip_rows=None):
         mode = "manifest" if exp_set else "free"
         manual_ids = set(_pickup_manual_ids(rows, scans))
         extra["manual_count_ids"] = sorted(manual_ids)
+        extra["override_review"] = _ov_state(base)
     else:
         started = all(x.get("arrived_dest_datetime") for x in rows)
         mode = "pickup"
@@ -6508,7 +6644,7 @@ def _att_usage(ids):
 SCAN_CSV_HEADER = ["Bag ID", "Trip ID", "International MAWB", "Domestic MAWB", "Account",
                    "Origin", "Destination", "Drop #", "Remark"]
 
-def _scan_lines(rows, scans, expected, placed=None):
+def _scan_lines(rows, scans, expected, placed=None, notes=None):
     """One line per bag of a scan session: the bag, its trip, the MAWBs, account,
     origin, destination and drop of the request it belongs to, and how it was scanned
     (original / override / missing).
@@ -6549,7 +6685,8 @@ def _scan_lines(rows, scans, expected, placed=None):
             continue
         seen.add(b.lower())
         owner = by_id.get(sc.get("request_id")) or placed.get(b.lower()) or (rows[0] if len(rows) == 1 else None)
-        out.append(line(b, owner, sc.get("scan_kind") or "original"))
+        kind = sc.get("scan_kind") or "original"
+        out.append(line(b, owner, (notes or {}).get(b.lower(), kind) if kind == "override" else kind))
     return out
 
 def _scan_xlsx_bytes(lines) -> bytes:
@@ -6581,8 +6718,8 @@ def _scan_xlsx_bytes(lines) -> bytes:
     wb.save(buf)
     return buf.getvalue()
 
-def _scan_csv(rows, scans, expected, label, fmt="xlsx", placed=None):
-    lines = _scan_lines(rows, scans, expected, placed)
+def _scan_csv(rows, scans, expected, label, fmt="xlsx", placed=None, notes=None):
+    lines = _scan_lines(rows, scans, expected, placed, notes)
     if fmt == "csv":
         buf = io.StringIO()
         w = csv.writer(buf)
@@ -6688,9 +6825,8 @@ async def create_driver_account(request: Request):
     if _driver_by_username(username):
         raise HTTPException(400, "That username is already in use")
     tid = _clean_truck(want_vid, body.get("truck_id"))
+    # Override codes are no longer used (bags not on the manifest are approved by the office).
     ov_hash = ov_salt = None
-    if str(body.get("override_code") or "").strip():
-        ov_hash, ov_salt = _pw_new(_clean_override_code(body.get("override_code")))
     hashed, salt = _pw_new(password)
     vals = (want_vid, username, hashed, salt,
             str(body.get("driver_name") or "").strip() or None,
@@ -6731,11 +6867,6 @@ async def update_driver_account(did: int, request: Request):
             raise HTTPException(400, "Password must be at least 4 characters")
         hashed, salt = _pw_new(password)
         sets.extend(["password_hash=%s", "password_salt=%s"]); params.extend([hashed, salt])
-    if body.get("clear_override_code"):
-        sets.extend(["override_hash=%s", "override_salt=%s"]); params.extend([None, None])
-    elif str(body.get("override_code") or "").strip():
-        oh, osalt = _pw_new(_clean_override_code(body.get("override_code")))
-        sets.extend(["override_hash=%s", "override_salt=%s"]); params.extend([oh, osalt])
     if "driver_name" in body:
         sets.append("driver_name=%s"); params.append(str(body.get("driver_name") or "").strip() or None)
     if "driver_phone" in body:
@@ -7232,10 +7363,7 @@ def scan_pickup_get(key: str, ov: Optional[str] = None):
     rows = _rows_by_pickup_key(key)
     if not rows:
         raise HTTPException(404, "This scan link is not valid any more")
-    s = _scan_summary("pickup", rows, key)
-    drv = _trip_driver(rows)
-    s["override_available"] = bool(drv and drv.get("override_hash"))
-    return s
+    return _scan_summary("pickup", rows, key)
 
 @app.post("/api/scan/pickup/{key}")
 async def scan_pickup_post(key: str, request: Request):
@@ -7264,15 +7392,12 @@ async def scan_pickup_post(key: str, request: Request):
             return {"result": "duplicate", "bag_id": bag,
                     "detail": "Bag ID already scanned on this trip",
                     **_scan_summary("pickup", rows, key)}
-        code = str(body.get("ov") or "").strip()
-        if not code:
-            return {"result": "unknown", "bag_id": bag, "needs_override": True,
+        # Not on any manifest: recorded only after the driver confirms it. Every such
+        # (override) bag needs the office's approval before the pickup scan can be ended.
+        if not body.get("confirm_unknown"):
+            return {"result": "unknown", "bag_id": bag, "needs_confirm": True,
                     "detail": "Bag ID is not on this trip manifest",
                     **_scan_summary("pickup", rows, key)}
-        err = _check_override(rows, key, code)
-        if err:
-            return {"result": "unknown", "bag_id": bag, "needs_override": True, "override_error": err,
-                    "detail": err, **_scan_summary("pickup", rows, key)}
         kind = "override"
     owner = next((r for r in rows
                   if str(bag).lower() in {str(m).lower() for m in _manifest_ids_for(r.get("id"))}), None)
@@ -7323,6 +7448,83 @@ async def scan_pickup_remarks(key: str, request: Request):
             _write_fields(r, {"pickup_remarks": rem or None}, driver.get("username"))
     return {"ok": True, "pickup_remarks": rem or None}
 
+@app.post("/api/scan/pickup/{key}/override-request")
+async def scan_override_request(key: str, request: Request):
+    """The driver ends the pickup scan with bags not on the manifest: ask the office to
+    approve or reject them. Returns where the approval stands (asking twice is harmless)."""
+    driver = get_driver(request)
+    rows = _rows_by_pickup_key(key)
+    if not rows:
+        raise HTTPException(404, "This scan link is not valid any more")
+    if not any(r.get("driver_account_id") == driver.get("id") for r in rows):
+        raise HTTPException(403, "This trip is not yours")
+    if any(r.get("pickup_scan_closed_at") for r in rows):
+        raise HTTPException(409, "The pickup scan has already ended")
+    base = _scan_base(rows)
+    st = _ov_state(base)
+    if not st["count"]:
+        return st
+    if st["status"] in ("needed", "stale"):
+        rv_id = _ov_create(base, key, st["bags"], driver.get("username") or "driver")
+        alert_override(base, rv_id)
+        st = _ov_state(base)
+    return st
+
+def _ov_detail(rv, u):
+    out = _ov_pub(rv)
+    rows = _rows_for_base(rv.get("trip_base")) or []
+    lead = _ordered(rows)[0] if rows else {}
+    d = _driver_public(_driver_row(lead.get("driver_account_id"))) if lead.get("driver_account_id") else None
+    out.update({"trip_id": _trip_label(rv.get("trip_base"), rows) if rows else rv.get("trip_base"),
+                "request_numbers": [r.get("request_number") for r in _ordered(rows)],
+                "request_id": lead.get("id"), "driver": d,
+                "vendor_name": _alert_vendor_name(lead) if lead else "",
+                "is_current": ((_ov_state(rv.get("trip_base")).get("review") or {}).get("id") == rv.get("id")),
+                "can_decide": _ov_can_decide(u) and rv.get("status") == "pending"})
+    return out
+
+@app.get("/api/override-reviews/{rv_id}")
+def get_override_review(rv_id: int, request: Request):
+    """One override approval request (internal users)."""
+    u = get_user(request)
+    role = str(u.get("role") or "")
+    if is_vendor_role(role) or role in ("vendor", DRIVER_FLEET_ROLE, "new_user"):
+        raise HTTPException(403, "Internal users only")
+    rv = _ov_review(rv_id)
+    if not rv:
+        raise HTTPException(404, "Approval request not found")
+    return _ov_detail(rv, u)
+
+@app.post("/api/override-reviews/{rv_id}/decide")
+async def decide_override_review(rv_id: int, request: Request):
+    """Approve or reject the override bags of a pickup scan (roles ticked for the
+    Override approval request alert, and Master Admin). Rejecting needs a reason."""
+    u = get_user(request)
+    if not _ov_can_decide(u):
+        raise HTTPException(403, "Your role cannot approve or reject override bags")
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    body = body if isinstance(body, dict) else {}
+    decision = str(body.get("decision") or "").strip().lower()
+    if decision not in ("approve", "reject"):
+        raise HTTPException(400, "decision must be approve or reject")
+    reason = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", str(body.get("reason") or "")).strip()
+    if decision == "reject" and not reason:
+        raise HTTPException(400, "Type the reason for rejecting")
+    if len(reason) > OV_REASON_MAX:
+        raise HTTPException(400, f"The reason can be at most {OV_REASON_MAX} characters")
+    rv = _ov_review(rv_id)
+    if not rv:
+        raise HTTPException(404, "Approval request not found")
+    if rv.get("status") != "pending":
+        raise HTTPException(409, "This request was already " + str(rv.get("status")) +
+                            (f" by {rv.get('decided_by_name') or rv.get('decided_by_email')}" if rv.get("decided_by_email") else ""))
+    _ov_set_decision(rv_id, "approved" if decision == "approve" else "rejected",
+                     u.get("email") or "", u.get("name") or u.get("email") or "", reason if decision == "reject" else "")
+    return _ov_detail(_ov_review(rv_id), u)
+
 @app.post("/api/scan/pickup/{key}/end")
 async def scan_pickup_end(key: str, request: Request):
     body = await request.json() or {}
@@ -7331,9 +7533,16 @@ async def scan_pickup_end(key: str, request: Request):
     if not rows:
         raise HTTPException(404, "This scan link is not valid any more")
     if not _may_close(request, body, key):
-        raise HTTPException(403, "Ending the pickup scan needs the driver's override code (or the driver signed in on this phone)")
+        raise HTTPException(403, "Only the trip's driver, signed in on the scanning app, can end the pickup scan")
     if any(r.get("pickup_scan_closed_at") for r in rows):
         return _scan_summary("pickup", rows, key)
+    ovs = _ov_state(_scan_base(rows))
+    if ovs["count"] and ovs["status"] not in ("approved", "rejected"):
+        raise HTTPException(409, {"code": "override_pending",
+                                  "detail": f"{ovs['count']} bag(s) not on the manifest are waiting for the office's approval"
+                                  if ovs["status"] == "pending" else
+                                  f"{ovs['count']} bag(s) not on the manifest need the office's approval first",
+                                  "override_review": ovs})
     # Bag counts typed by the driver for requests with no manifest and no bag scanned.
     counts = body.get("manual_counts") or {}
     if not isinstance(counts, dict):
@@ -7427,6 +7636,9 @@ async def scan_unload_post(key: str, request: Request):
             break
     if owner is None:
         pick = _pickup_scan_row(bag, _scan_base(trip_rows))
+        if pick and (pick.get("scan_kind") or "") == "override" and str(bag).lower() in _ov_rejected(_scan_base(trip_rows)):
+            return {"result": "failed", "bag_id": bag, "drop": None,
+                    "detail": "This bag was not on the manifest and the office rejected it at pickup", **summary()}
         if pick and (pick.get("scan_kind") or "") == "override" and not pick.get("request_id"):
             # A bag forced through at pickup belongs to no drop: it may be unloaded at
             # whichever drop it turns up at - but only once on the whole trip.
@@ -7528,10 +7740,6 @@ async def scan_unload_end(key: str, request: Request):
     stop2, trip2 = _unload_stop(_rows_by_unload_key(key) or rows)
     return _scan_summary("unload", stop2, key, trip2)
 
-OVERRIDE_MAX_FAILS = 8          # wrong codes allowed per scan session...
-OVERRIDE_LOCK_SECONDS = 900     # ...within this window before overrides are paused
-_OV_FAILS = {}
-
 def _trip_driver(rows):
     did = next((r.get("driver_account_id") for r in rows if r.get("driver_account_id")), None)
     return _driver_row(did) if did else None
@@ -7540,34 +7748,7 @@ def _pickup_scan_row(bag, base):
     k = str(bag).lower()
     return next((x for x in _pickup_scans(base) if str(x.get("bag_id") or "").lower() == k), None)
 
-def _check_override(rows, key, code):
-    """None when `code` is the trip driver's override code, else a message."""
-    now = time.time()
-    fails = [t for t in _OV_FAILS.get(key, []) if now - t < OVERRIDE_LOCK_SECONDS]
-    _OV_FAILS[key] = fails
-    if len(fails) >= OVERRIDE_MAX_FAILS:
-        return "Too many wrong override codes - try again in 15 minutes"
-    drv = _trip_driver(rows)
-    if not drv or not drv.get("override_hash"):
-        return ("No override code is set for this trip's driver / fleet account - "
-                "set one on the Driver / Fleet Accounts page")
-    if _pw_ok(code, drv.get("override_hash"), drv.get("override_salt")):
-        _OV_FAILS.pop(key, None)
-        return None
-    fails.append(now)
-    _OV_FAILS[key] = fails
-    return "Wrong override code"
-
-def _ov_ok(body, key, rows=None):
-    code = str(body.get("ov") or "").strip()
-    if not code:
-        return False
-    rows = rows if rows is not None else _rows_by_pickup_key(key)
-    return bool(rows) and _check_override(rows, key, code) is None
-
 def _may_close(request, body, key):
-    if _ov_ok(body, key):
-        return True
     tok = (request.headers.get("X-Scan-Token") or "").strip()
     if not tok:
         return False
@@ -7907,7 +8088,8 @@ def download_pickup_scan(base: str, request: Request, format: str = "xlsx"):
     for r in rows:
         for us in _unload_scans(r.get("id")):
             placed.setdefault(str(us.get("bag_id") or "").lower(), r)
-    return _scan_csv(rows, scans, expected, f"{label}-pickup", fmt=format, placed=placed)
+    return _scan_csv(rows, scans, expected, f"{label}-pickup", fmt=format, placed=placed,
+                     notes=_ov_note(_scan_base(rows)))
 
 @app.get("/api/requests/{rid}/unload-scan/download")
 def download_unload_scan(rid: int, request: Request, format: str = "xlsx"):
@@ -8854,13 +9036,16 @@ CHAT_ALERT_TYPES = [
      "A vendor or internal user changes a truck request to Foul Trip (the header names the vendor, or the internal user)."),
     ("cancelled", "Cancelled",
      "A vendor or internal user changes a truck request to Cancelled, including Reject on Pending Allocation (the header names the vendor, or the internal user)."),
+    ("override_request", "Override approval request",
+     "Scanning App: the driver ends the pickup scan with bags not on the manifest. The roles ticked for in-website alerts can approve or reject them (Master Admin always can); the driver can only end the pickup scan after that."),
 ]
 CHAT_ALERT_LABEL = {k: lbl for k, lbl, _ in CHAT_ALERT_TYPES}
 CHAT_ALERT_LABEL["test"] = "Test alert"
 CHAT_WEBHOOK_ENV = "GOOGLE_CHAT_WEBHOOK_URL"
 # One emoji per alert, at the start of its header, so each kind is easy to tell apart in Chat.
 CHAT_ALERT_EMOJI = {"driver_assigned": "\U0001F4CB", "reassigned": "\U0001F504", "departed": "\U0001F69A",
-                    "delivered": "\u2705", "foul_trip": "\u26A0\uFE0F", "cancelled": "\u274C", "test": "\U0001F514"}
+                    "delivered": "\u2705", "foul_trip": "\u26A0\uFE0F", "cancelled": "\u274C", "test": "\U0001F514",
+                    "override_request": "\u270B"}
 CHAT_TEXT_MAX = 3900          # Google Chat caps a text message at 4,096 characters
 _CHAT_URL_RE = re.compile(r"^https://chat\.googleapis\.com/v1/spaces/[A-Za-z0-9_-]+/messages\?[^\s<>\"']+$")
 
@@ -9032,7 +9217,10 @@ def _web_roles_for(atype):
         cfg = _web_config()
     except Exception:
         return []
-    return cfg["roles"].get(atype, []) if cfg["enabled"] else []
+    roles = cfg["roles"].get(atype, []) if cfg["enabled"] else []
+    if atype == OV_ALERT:
+        roles = [r for r in roles if r != "vendor"]   # approvals are for internal users only
+    return roles
 
 def _web_role_key(role):
     """The grid column a user's role falls under ("vendor" for every vendor role)."""
@@ -9071,7 +9259,8 @@ def _web_store(atype, text, trip, reqno, roles, meta=None, target_email=None):
         rid, vid = _web_meta(meta) if not target_email else (None, None)
         rec = {"alert_type": atype, "trip_id": str(trip or "")[:64], "request_number": str(reqno or "")[:64],
                "request_id": rid, "vendor_id": vid, "roles": ",".join(roles or []),
-               "target_email": target_email, "title": title, "body": body, "created_at": nows()}
+               "target_email": target_email, "title": title, "body": body, "created_at": nows(),
+               "ref_id": (meta or {}).get("ref_id")}
         if LOCAL_MODE:
             lst = _store.setdefault("web_alerts", [])
             rec["id"] = (lst[-1]["id"] + 1) if lst else 1
@@ -9079,9 +9268,9 @@ def _web_store(atype, text, trip, reqno, roles, meta=None, target_email=None):
             del lst[:-1000]
             return rec["id"]
         new_id = db_i("""INSERT INTO web_alerts (alert_type, trip_id, request_number, request_id, vendor_id,
-            roles, target_email, title, body, created_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+            roles, target_email, title, body, created_at, ref_id) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
             (rec["alert_type"], rec["trip_id"], rec["request_number"], rid, vid, rec["roles"],
-             target_email, title, body, rec["created_at"]))
+             target_email, title, body, rec["created_at"], rec["ref_id"]))
         _web_cleanup()
         return new_id
     except Exception:
@@ -9166,6 +9355,13 @@ def web_alert_feed(request: Request, after: int = 0):
                          "trip_id": r.get("trip_id") or "", "request_number": r.get("request_number") or "",
                          "request_id": r.get("request_id"), "created_at": to_gmt8(r.get("created_at")),
                          "unread": r["id"] > last_read})
+        if r.get("alert_type") == OV_ALERT and r.get("ref_id"):
+            # An approval request: where it stands now, and whether this user may decide.
+            rv = _ov_review(int(r["ref_id"]))
+            if rv:
+                pub = _ov_pub(rv)
+                pub["can_decide"] = _ov_can_decide(u) and rv.get("status") == "pending"
+                out_rows[-1]["review"] = pub
     return {"enabled": bool(gets_any or rows), "items": out_rows,
             "unread": sum(1 for r in rows if r["id"] > last_read),
             "latest_id": rows[0]["id"] if rows else 0,
@@ -9406,6 +9602,33 @@ def _alert_request_text(atype, rid, before=None, by_user=None):
                   f"*Truck plate #:* {_v(tk['plate'] or d.get('plate_number'))}",
                   f"*Truck type:* {_v(tk['type'] or d.get('truck_type_name'))}"]
     return "\n".join(lines), r.get("trip_id") or "", r.get("request_number") or ""
+
+def _alert_override_text(base, rv_id):
+    rv = _ov_review(rv_id)
+    rows = _ordered(_rows_for_base(base) or [])
+    if not rv or not rows:
+        return None
+    bags = _ov_bag_list(rv)
+    lead = rows[0]
+    d = _alert_driver(lead.get("driver_account_id")) if lead.get("driver_account_id") else {}
+    tk = _alert_truck(lead.get("assigned_truck_id") or d.get("truck_id"))
+    trip = _trip_label(base, rows)
+    lines = [f"{CHAT_ALERT_EMOJI['override_request']} *Override approval needed — {len(bags)} bag(s) not on the manifest*",
+             f"*Trip ID:* {trip}",
+             f"*Driver / Fleet username:* {_v(d.get('username'))}",
+             f"*Driver name:* {_v(d.get('driver_name'))}",
+             f"*Phone number:* {_v(d.get('driver_phone'))}",
+             f"*Vendor:* {_v(_alert_vendor_name(lead, d, tk))}",
+             f"*Truck plate #:* {_v(tk['plate'] or d.get('plate_number'))}",
+             f"*Origin port:* {_v(lead.get('origin_port_name'))}",
+             f"*Truck requests:* {', '.join(str(r.get('request_number') or '') for r in rows)}",
+             f"*Bags not on the manifest ({len(bags)}):* {', '.join(bags[:60])}" + (" …" if len(bags) > 60 else ""),
+             "The driver cannot end the pickup scan until this is approved or rejected. "
+             "Approve or reject it in the app: click the alerts bell (or Masterlist → View)."]
+    return "\n".join(lines), trip, lead.get("request_number") if len(rows) == 1 else ""
+
+def alert_override(base, rv_id):
+    chat_alert(OV_ALERT, lambda: _alert_override_text(base, rv_id), {"base": base, "ref_id": rv_id})
 
 def alert_trip(atype, base, extra_head=None):
     chat_alert(atype, lambda: _alert_trip_text(atype, base, extra_head), {"base": base})

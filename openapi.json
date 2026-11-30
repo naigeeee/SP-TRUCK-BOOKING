@@ -2247,22 +2247,6 @@
         }
       }
     },
-    "/api/requests/clear-all": {
-      "delete": {
-        "summary": "Clear All Requests",
-        "operationId": "clear_all_requests_api_requests_clear_all_delete",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/requests/{rid}/drop-sequence": {
       "put": {
         "summary": "Update Drop Sequence",
@@ -3382,6 +3366,120 @@
             "schema": {
               "type": "string",
               "title": "Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/scan/pickup/{key}/override-request": {
+      "post": {
+        "summary": "Scan Override Request",
+        "description": "The driver ends the pickup scan with bags not on the manifest: ask the office to\napprove or reject them. Returns where the approval stands (asking twice is harmless).",
+        "operationId": "scan_override_request_api_scan_pickup__key__override_request_post",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/override-reviews/{rv_id}": {
+      "get": {
+        "summary": "Get Override Review",
+        "description": "One override approval request (internal users).",
+        "operationId": "get_override_review_api_override_reviews__rv_id__get",
+        "parameters": [
+          {
+            "name": "rv_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Rv Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/override-reviews/{rv_id}/decide": {
+      "post": {
+        "summary": "Decide Override Review",
+        "description": "Approve or reject the override bags of a pickup scan (roles ticked for the\nOverride approval request alert, and Master Admin). Rejecting needs a reason.",
+        "operationId": "decide_override_review_api_override_reviews__rv_id__decide_post",
+        "parameters": [
+          {
+            "name": "rv_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Rv Id"
             }
           }
         ],
