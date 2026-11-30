@@ -1890,69 +1890,49 @@ TRUCKS_RECONCILE_SQL = """UPDATE trucks SET status='available'
     WHERE is_active=1 AND status='assigned'
     AND NOT EXISTS (SELECT 1 FROM truck_requests r WHERE r.assigned_truck_id=trucks.id AND r.status_id NOT IN (4,5,7))"""
 
-# --- Driver name / phone kept in step between a truck and its Driver / Fleet account(s) ---
-# Fleet Management shows both on one page. A blank name or phone on one side is filled from
-# the other (truck <- its account, account <- its truck), and editing one side also changes the
-# other side when that side still held the old value.
+# --- A Driver / Fleet account follows its truck (V52) -------------------------------
+# One account per truck plate #, created after the truck. The account's driver name, phone
+# and vendor are always the truck's (set on Fleet Management -> Edit truck); they are never
+# typed on the account itself.
 CONTACT_FIELDS = ("driver_name", "driver_phone")
 
 def _blank(v):
     return not str(v or "").strip()
 
 def _sync_driver_contacts():
+    """Copy each truck's driver name, phone and vendor onto its Driver / Fleet account."""
     if LOCAL_MODE:
-        accts = _store.get("driver_accounts", [])
-        for t in _store["trucks"]:
-            mine = sorted([a for a in accts if a.get("truck_id") == t["id"]],
-                          key=lambda a: (0 if a.get("is_active", 1) else 1, a.get("id") or 0))
+        trucks = {t["id"]: t for t in _store["trucks"]}
+        for a in _store.get("driver_accounts", []):
+            t = trucks.get(a.get("truck_id"))
+            if not t:
+                continue
             for f in CONTACT_FIELDS:
-                if _blank(t.get(f)):
-                    src = next((a.get(f) for a in mine if not _blank(a.get(f))), None)
-                    if src:
-                        t[f] = str(src).strip()
-                for a in mine:
-                    if _blank(a.get(f)) and not _blank(t.get(f)):
-                        a[f] = str(t.get(f)).strip()
+                a[f] = str(t.get(f) or "").strip() or None
+            if t.get("vendor_id"):
+                a["vendor_id"] = t.get("vendor_id")
         return
     try:
-        for f in CONTACT_FIELDS:
-            db_x(f"""UPDATE trucks t SET t.{f}=(SELECT da.{f} FROM driver_accounts da
-                WHERE da.truck_id=t.id AND da.{f} IS NOT NULL AND TRIM(da.{f})<>''
-                ORDER BY da.is_active DESC, da.id LIMIT 1)
-                WHERE (t.{f} IS NULL OR TRIM(t.{f})='') AND EXISTS (SELECT 1 FROM driver_accounts d2
-                WHERE d2.truck_id=t.id AND d2.{f} IS NOT NULL AND TRIM(d2.{f})<>'')""")
-            db_x(f"""UPDATE driver_accounts da JOIN trucks t ON da.truck_id=t.id SET da.{f}=t.{f}
-                WHERE (da.{f} IS NULL OR TRIM(da.{f})='') AND t.{f} IS NOT NULL AND TRIM(t.{f})<>''""")
+        db_x("""UPDATE driver_accounts da JOIN trucks t ON da.truck_id=t.id
+            SET da.driver_name=NULLIF(TRIM(COALESCE(t.driver_name,'')),''),
+                da.driver_phone=NULLIF(TRIM(COALESCE(t.driver_phone,'')),''),
+                da.vendor_id=COALESCE(t.vendor_id, da.vendor_id)
+            WHERE NOT (da.driver_name <=> NULLIF(TRIM(COALESCE(t.driver_name,'')),''))
+               OR NOT (da.driver_phone <=> NULLIF(TRIM(COALESCE(t.driver_phone,'')),''))
+               OR (t.vendor_id IS NOT NULL AND NOT (da.vendor_id <=> t.vendor_id))""")
     except Exception as e:
         print(f"[fleet] driver contact sync skipped: {e}")
 
-def _contact_follow(side, row_id, old, new):
-    """After a truck (side='truck') or an account (side='account') changed its driver name /
-    phone: the linked record(s) that still held the old value take the new one."""
-    for f in CONTACT_FIELDS:
-        if f not in new:
-            continue
-        o, n = str(old.get(f) or "").strip(), str(new.get(f) or "").strip()
-        if o == n or not o or not n:
-            continue   # a cleared value is filled back from the other side instead
-        if LOCAL_MODE:
-            if side == "truck":
-                for a in _store.get("driver_accounts", []):
-                    if a.get("truck_id") == row_id and str(a.get(f) or "").strip() == o:
-                        a[f] = n or None
-            else:
-                tid = old.get("truck_id")
-                for t in _store["trucks"]:
-                    if tid and t["id"] == tid and str(t.get(f) or "").strip() == o:
-                        t[f] = n
-            continue
-        try:
-            if side == "truck":
-                db_x(f"UPDATE driver_accounts SET {f}=%s WHERE truck_id=%s AND TRIM({f})=%s", (n or None, row_id, o))
-            elif old.get("truck_id"):
-                db_x(f"UPDATE trucks SET {f}=%s WHERE id=%s AND TRIM({f})=%s", (n, old.get("truck_id"), o))
-        except Exception as e:
-            print(f"[fleet] driver contact follow skipped: {e}")
+def _truck_account(tid, other_than=None):
+    """The Driver / Fleet account already on this truck (one per plate #), if any."""
+    if not tid:
+        return None
+    if LOCAL_MODE:
+        return next((a for a in _store.get("driver_accounts", [])
+                     if a.get("truck_id") == tid and a.get("id") != other_than), None)
+    if other_than:
+        return db_1("SELECT id, username FROM driver_accounts WHERE truck_id=%s AND id<>%s LIMIT 1", (tid, other_than))
+    return db_1("SELECT id, username FROM driver_accounts WHERE truck_id=%s LIMIT 1", (tid,))
 
 def build_trucks_query(scope_vid=None, status=None, available=None):
     q = """SELECT t.*, tt.name as truck_type_name, v.name as vendor_name,
@@ -2060,8 +2040,7 @@ async def update_truck(tid: int, request: Request):
     if not prev:
         raise HTTPException(404, "Not found")
     out = _update_truck_core(tid, body, request)
-    _contact_follow("truck", tid, prev, body)
-    _sync_driver_contacts()
+    _sync_driver_contacts()   # its Driver / Fleet account takes the new name / phone / vendor
     if LOCAL_MODE:
         return row2d(next((t for t in _store["trucks"] if t["id"] == tid), out))
     return db_1("SELECT * FROM trucks WHERE id=%s", (tid,)) or out
@@ -2117,6 +2096,10 @@ def delete_truck(tid: int, request: Request):
         own = next((t for t in _store["trucks"] if t["id"] == tid), None) if LOCAL_MODE else db_1("SELECT vendor_id FROM trucks WHERE id=%s", (tid,))
         if not own or own.get("vendor_id") != vid:
             raise HTTPException(403, "Not your vendor's truck")
+    acct = _truck_account(tid)
+    if acct:
+        raise HTTPException(400, f"This truck has a Driver / Fleet account ({acct.get('username')}). "
+                                 "Delete the account first - an account cannot exist without its truck.")
     if LOCAL_MODE:
         _store["trucks"] = [t for t in _store["trucks"] if t["id"] != tid]
         return {"ok": True}
@@ -2645,7 +2628,7 @@ def list_requests(request: Request, status_id: Optional[int] = None, account_id:
             r["manifest_status"] = 1 if _mf else 0
             _da = _driver_row(r.get("driver_account_id")) if r.get("driver_account_id") else None
             r["driver_username"] = _da.get("username") if _da else None
-            r["driver_name"] = (_da or {}).get("driver_name") or ""
+            r["driver_name"] = _req_driver_name(r, (_da or {}).get("driver_name"))
             r["driver_phone"] = (_da or {}).get("driver_phone") or ""
             r["unload_scan_count"] = _ucount.get(r["id"], 0)
             r["unload_scan_closed"] = bool(r.get("unload_scan_closed_at"))
@@ -2766,7 +2749,7 @@ def list_requests(request: Request, status_id: Optional[int] = None, account_id:
                f"WHEN tr.revised_qty_src='manifest' AND {_MFSQL} THEN {_MFCNT} "
                f"WHEN tr.unload_scan_closed_at IS NOT NULL THEN {_UCNT} WHEN {_MFSQL} THEN {_MFCNT} "
                f"ELSE COALESCE(tr.quantity,0) END)")
-    sort_map = {"account_name": "a.name", "department_name": "d.name", "origin_port_name": "po.name", "destination_port_name": "pd.name", "truck_type_name": "tt.name", "packaging_type_name": "pt.name", "quantity": _REVQTY, "revised_qty": _REVQTY, "unload_scan_count": _UCNT, "driver_username": "da.username", "driver_name": "da.driver_name", "driver_phone": "da.driver_phone", "vendor_name": "COALESCE(v.name, vv.name)", "plate_number": "tk.plate_number", "booking_date": "tr.booking_date", "status_name": "ts.name", "delivered_date": "tr.end_unloading_datetime"}
+    sort_map = {"account_name": "a.name", "department_name": "d.name", "origin_port_name": "po.name", "destination_port_name": "pd.name", "truck_type_name": "tt.name", "packaging_type_name": "pt.name", "quantity": _REVQTY, "revised_qty": _REVQTY, "unload_scan_count": _UCNT, "driver_username": "da.username", "driver_name": "COALESCE(NULLIF(da.driver_name,''), tr.pickup_driver_name, tr.pickup_driver_email)", "driver_phone": "da.driver_phone", "vendor_name": "COALESCE(v.name, vv.name)", "plate_number": "tk.plate_number", "booking_date": "tr.booking_date", "status_name": "ts.name", "delivered_date": "tr.end_unloading_datetime"}
     if sort_by == "trip_id":
         order_col = "tr.created_at"
     elif sort_by == "manifest_status":
@@ -2798,6 +2781,7 @@ def list_requests(request: Request, status_id: Optional[int] = None, account_id:
         {joins}
         WHERE {ws} ORDER BY {order_col} {sd} LIMIT %s OFFSET %s""", tuple(pa))
     for i in items: i["attachments"] = db_q("SELECT * FROM truck_request_attachments WHERE truck_request_id=%s", (i["id"],))
+    for i in items: i["driver_name"] = _req_driver_name(i, i.get("driver_name"))
     _mids = [i["id"] for i in items]
     _mans = db_q("SELECT * FROM request_manifests WHERE truck_request_id IN (%s)" % ",".join(["%s"] * len(_mids)), tuple(_mids)) if _mids else []
     _mmap = {m["truck_request_id"]: m for m in _mans}
@@ -3533,7 +3517,7 @@ def _request_view_extras(r):
         r["vendor_name"] = ""
     d = _driver_row(r.get("driver_account_id")) if r.get("driver_account_id") else None
     r["driver_username"] = (d or {}).get("username") or ""
-    r["driver_name"] = (d or {}).get("driver_name") or ""
+    r["driver_name"] = _req_driver_name(r, (d or {}).get("driver_name"))
     r["driver_phone"] = (d or {}).get("driver_phone") or ""
     r["delivered_date"] = (str(r.get("end_unloading_datetime") or ""))[:10]
     appr = r.get("foul_trip_approved_by") or ""
@@ -5680,7 +5664,7 @@ SCAN_WRITABLE = set(MILESTONE_FIELDS) | {"late_reason", "driver_account_id", "pi
                                          "pickup_scan_closed_at", "unload_scan_key",
                                          "unload_scan_closed_at", "status_id", "unloading_remarks", "pickup_remarks",
                                          "revised_qty_src", "pickup_manual_count", "unload_manual_count", "unload_count_ref",
-                                         "quantity", "milestone_geo"}
+                                         "quantity", "milestone_geo", "pickup_driver_name", "pickup_driver_email"}
 UNLOADING_REMARKS_MAX = 1000
 _SCAN_FROM = """FROM truck_requests tr
     LEFT JOIN accounts a ON tr.account_id=a.id
@@ -6046,6 +6030,27 @@ def _driver_vendor_ok(vid, want_vid):
     if vid is not None and vid != want_vid:
         raise HTTPException(403, "That driver account belongs to another vendor")
 
+def _account_truck(vid, raw):
+    """The truck (plate #) a Driver / Fleet account is created for / moved to. It must exist
+    first (Fleet Management -> Add Truck); a vendor caller may only use its own trucks."""
+    if raw in (0, "0", "", None):
+        raise HTTPException(400, "Choose the truck plate # first - add the truck on Fleet Management if it is not listed yet")
+    try:
+        tid = int(raw)
+    except (TypeError, ValueError):
+        raise HTTPException(400, "truck_id must be a number")
+    if LOCAL_MODE:
+        t = next((x for x in _store["trucks"] if x["id"] == tid), None)
+    else:
+        t = db_1("SELECT id, plate_number, vendor_id, driver_name, driver_phone, is_active FROM trucks WHERE id=%s", (tid,))
+    if not t or not t.get("is_active", 1):
+        raise HTTPException(400, "Truck not found - add it on Fleet Management first")
+    if vid is not None and t.get("vendor_id") != vid:
+        raise HTTPException(400, "That truck belongs to a different vendor")
+    if not t.get("vendor_id"):
+        raise HTTPException(400, f"Truck {t.get('plate_number')} has no vendor - edit the truck and set its vendor first")
+    return t
+
 def _clean_truck(want_vid, raw):
     """Validate the truck carried by a driver/fleet account."""
     if raw in (0, "0", "", None):
@@ -6093,6 +6098,50 @@ def _scan_actor(request):
         except HTTPException:
             pass
     return "scanner"
+
+# --- Driver name on a request when the truck has none (V52) ----------------------
+# A request's driver name comes from its Driver / Fleet account, which follows the truck
+# (Fleet Management). When the truck has no driver name, the person signed in on the
+# scanning app (their name and email) is saved on the requests when the pickup scan is
+# ended, and the Masterlist shows that instead.
+def _req_driver_name(r, account_name):
+    n = str(account_name or "").strip()
+    if n:
+        return n
+    pn = str((r or {}).get("pickup_driver_name") or "").strip()
+    pe = str((r or {}).get("pickup_driver_email") or "").strip()
+    if pn and pe and pn.lower() != pe.lower():
+        return f"{pn} ({pe})"
+    return pn or pe
+
+def _trip_truck_driver_name(rows):
+    tid = next((r.get("assigned_truck_id") for r in rows if r.get("assigned_truck_id")), None)
+    if not tid:
+        did = next((r.get("driver_account_id") for r in rows if r.get("driver_account_id")), None)
+        tid = (_driver_row(did) or {}).get("truck_id") if did else None
+    if not tid:
+        return ""
+    t = (next((x for x in _store["trucks"] if x["id"] == tid), None) if LOCAL_MODE
+         else db_1("SELECT driver_name FROM trucks WHERE id=%s", (tid,)))
+    return str((t or {}).get("driver_name") or "").strip()
+
+def _pickup_driver_identity(request, rows):
+    """(name, email) of who is signed in on the scanning app, only when the trip's truck
+    has no driver name; None otherwise."""
+    if _trip_truck_driver_name(rows):
+        return None
+    u = None
+    try:
+        u = _get_user_row(request)
+    except Exception:
+        u = None
+    name = str((u or {}).get("name") or "").strip()
+    email = str((u or {}).get("email") or "").strip()
+    if not name and not email:
+        name = _scan_actor(request)
+        if name == "scanner":
+            return None
+    return name[:255], email[:255]
 
 def _scan_row_names(r):
     if not LOCAL_MODE:
@@ -6919,24 +6968,21 @@ async def create_driver_account(request: Request):
     password = str(body.get("password") or "")
     if len(password) < 4:
         raise HTTPException(400, "Password must be at least 4 characters")
-    want_vid = vid if vid is not None else body.get("vendor_id")
-    if not want_vid:
-        raise HTTPException(400, "Vendor is required")
-    if vid is not None:
-        _driver_vendor_ok(vid, want_vid)
-    elif not LOCAL_MODE and not db_1("SELECT id FROM vendors WHERE id=%s", (want_vid,)):
-        raise HTTPException(400, "Vendor not found")
-    elif LOCAL_MODE and not any(v["id"] == want_vid for v in _store["vendors"]):
-        raise HTTPException(400, "Vendor not found")
+    # The truck comes first: its plate # decides the account's vendor, driver name and phone.
+    truck = _account_truck(vid, body.get("truck_id"))
     if _driver_by_username(username):
         raise HTTPException(400, "That username is already in use")
-    tid = _clean_truck(want_vid, body.get("truck_id"))
+    taken = _truck_account(truck["id"])
+    if taken:
+        raise HTTPException(400, f"Truck {truck.get('plate_number')} already has a Driver / Fleet account "
+                                 f"({taken.get('username')}) - only one account per truck plate #")
+    want_vid, tid = truck.get("vendor_id"), truck["id"]
     # Override codes are no longer used (bags not on the manifest are approved by the office).
     ov_hash = ov_salt = None
     hashed, salt = _pw_new(password)
     vals = (want_vid, username, hashed, salt,
-            str(body.get("driver_name") or "").strip() or None,
-            str(body.get("driver_phone") or "").strip() or None,
+            str(truck.get("driver_name") or "").strip() or None,
+            str(truck.get("driver_phone") or "").strip() or None,
             1 if body.get("is_active", True) else 0, tid)
     if LOCAL_MODE:
         d = {"id": nid("driver_accounts"), "vendor_id": vals[0], "username": vals[1],
@@ -6975,10 +7021,7 @@ async def update_driver_account(did: int, request: Request):
             raise HTTPException(400, "Password must be at least 4 characters")
         hashed, salt = _pw_new(password)
         sets.extend(["password_hash=%s", "password_salt=%s"]); params.extend([hashed, salt])
-    if "driver_name" in body:
-        sets.append("driver_name=%s"); params.append(str(body.get("driver_name") or "").strip() or None)
-    if "driver_phone" in body:
-        sets.append("driver_phone=%s"); params.append(str(body.get("driver_phone") or "").strip() or None)
+    # Driver name, phone and vendor are not typed here: they follow the truck (see below).
     if "is_active" in body:
         active = 1 if body.get("is_active") else 0
         sets.append("is_active=%s"); params.append(active)
@@ -6986,13 +7029,14 @@ async def update_driver_account(did: int, request: Request):
             for t, s in list(_store["driver_sessions"].items()):
                 if s.get("driver_account_id") == did:
                     _store["driver_sessions"].pop(t, None)
-    if vid is not None and "vendor_id" in body:
-        raise HTTPException(403, "Vendors cannot move a driver account to another vendor")
-    if "vendor_id" in body and vid is None:
-        sets.append("vendor_id=%s"); params.append(body.get("vendor_id"))
     if "truck_id" in body:
-        eff_vid = body.get("vendor_id") if (vid is None and "vendor_id" in body) else d.get("vendor_id")
-        sets.append("truck_id=%s"); params.append(_clean_truck(eff_vid, body.get("truck_id")))
+        truck = _account_truck(vid, body.get("truck_id"))
+        taken = _truck_account(truck["id"], other_than=did)
+        if taken:
+            raise HTTPException(400, f"Truck {truck.get('plate_number')} already has a Driver / Fleet account "
+                                     f"({taken.get('username')}) - only one account per truck plate #")
+        sets.append("truck_id=%s"); params.append(truck["id"])
+        sets.append("vendor_id=%s"); params.append(truck.get("vendor_id"))
     if not sets:
         raise HTTPException(400, "Nothing to update")
     if LOCAL_MODE:
@@ -7005,13 +7049,11 @@ async def update_driver_account(did: int, request: Request):
                         if s.get("driver_account_id") == did:
                             _store["driver_sessions"].pop(t, None)
                 x["updated_at"] = nows()
-                _contact_follow("account", did, d, body)
                 _sync_driver_contacts()
                 return _driver_public(_driver_row(did))
         raise HTTPException(404, "Driver account not found")
     params.append(did)
     db_x(f"UPDATE driver_accounts SET {','.join(sets)},updated_at=NOW() WHERE id=%s", tuple(params))
-    _contact_follow("account", did, d, body)
     _sync_driver_contacts()
     return _driver_public(_driver_row(did))
 
@@ -7677,8 +7719,11 @@ async def scan_pickup_end(key: str, request: Request):
     now = nows()
     actor = _scan_actor(request)
     rem = _clean_pickup_remarks(body.get("pickup_remarks")) if "pickup_remarks" in body else None
+    who = _pickup_driver_identity(request, rows)
     for r in rows:
         vals = {"pickup_scan_closed_at": now}
+        if who:
+            vals["pickup_driver_name"], vals["pickup_driver_email"] = who[0] or None, who[1] or None
         if rem is not None:
             vals["pickup_remarks"] = rem or None
         if r.get("id") in clean:
@@ -8150,7 +8195,7 @@ async def unassign_driver(rid: int, request: Request):
     rows = [r for r in _rows_for_base(base) if r.get("status_id") == 2] or [row]
     clears = {k: None for k in ("driver_account_id", "late_reason", "unloading_remarks", "pickup_remarks", "pickup_scan_key",
                                 "pickup_scan_closed_at", "unload_scan_key",
-                                "unload_scan_closed_at") + tuple(MILESTONE_FIELDS)}
+                                "unload_scan_closed_at", "pickup_driver_name", "pickup_driver_email") + tuple(MILESTONE_FIELDS)}
     for r in rows:
         _write_fields(r, clears, u.get("email", ""))
     rids = [r.get("id") for r in rows]
