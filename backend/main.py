@@ -94,9 +94,9 @@ def get_db():
 _store = {
     "users": [{"id": 1, "email": "nigel.ng@ninjavan.co", "name": "Nigel Ng", "role": "master_admin", "is_active": True, "created_at": "2026-01-01 00:00:00", "updated_at": "2026-01-01 00:00:00"}],
     "ports": [
-        {"id": 1, "name": "Manila Port", "code": "MNL", "location": "Manila, Philippines", "latitude": 14.5995, "longitude": 120.9842, "is_active": True, "created_at": "2026-01-01"},
-        {"id": 2, "name": "Cebu Port", "code": "CEB", "location": "Cebu City, Philippines", "latitude": 10.3157, "longitude": 123.8854, "is_active": True, "created_at": "2026-01-01"},
-        {"id": 3, "name": "Davao Port", "code": "DVO", "location": "Davao City, Philippines", "latitude": 7.1907, "longitude": 125.4553, "is_active": True, "created_at": "2026-01-01"},
+        {"id": 1, "name": "Manila Port", "code": "MNL", "location": "Manila, Philippines", "city": "Manila", "latitude": 14.5995, "longitude": 120.9842, "is_active": True, "created_at": "2026-01-01"},
+        {"id": 2, "name": "Cebu Port", "code": "CEB", "location": "Cebu City, Philippines", "city": "Cebu City", "latitude": 10.3157, "longitude": 123.8854, "is_active": True, "created_at": "2026-01-01"},
+        {"id": 3, "name": "Davao Port", "code": "DVO", "location": "Davao City, Philippines", "city": "Davao City", "latitude": 7.1907, "longitude": 125.4553, "is_active": True, "created_at": "2026-01-01"},
     ],
     "accounts": [
         {"id": 1, "name": "Ninja Van PH", "code": "NVPH", "is_active": True, "created_at": "2026-01-01"},
@@ -151,8 +151,8 @@ _store = {
     "role_visibility": {
         "viewer": ["dashboard", "masterlist", "user-guide"],
         "normal_user": ["dashboard", "new-request", "masterlist", "pending", "user-guide"],
-        "admin": ["dashboard", "new-request", "masterlist", "pending", "fleet", "rates", "evaluation", "cost", "foul-trip-review", "trip-utilisation", "library", "users", "vendor-trucks", "driver-accounts", "user-guide"],
-        "master_admin": ["dashboard", "new-request", "masterlist", "pending", "fleet", "rates", "evaluation", "cost", "foul-trip-review", "trip-utilisation", "library", "users", "role-visibility", "vendor-trucks", "driver-accounts", "user-guide"]
+        "admin": ["dashboard", "new-request", "masterlist", "pending", "fleet", "rates", "evaluation", "cost", "foul-trip-review", "trip-utilisation", "library", "users", "vendor-trucks", "user-guide"],
+        "master_admin": ["dashboard", "new-request", "masterlist", "pending", "fleet", "rates", "evaluation", "cost", "foul-trip-review", "trip-utilisation", "library", "users", "role-visibility", "vendor-trucks", "user-guide"]
     },
     "_cnt": {"users": 1, "ports": 3, "accounts": 1, "departments": 4, "packaging_types": 3,
              "truck_statuses": 7, "truck_types": 3, "truck_type_capacities": 6, "trucks": 4,
@@ -986,7 +986,7 @@ def require_page(request, page):
 VENDOR_ROLE_PREFIX = "Vendor - "
 BASE_ROLES = ("viewer", "normal_user", "admin", "master_admin", "new_user", "driver_fleet")
 SCAN_PAGE = "scan-app"
-DEFAULT_VENDOR_PAGES = ["dashboard", "masterlist", "vendor-trucks", "driver-accounts", "fleet", "scan-app", "user-guide", "guide-vendor", "guide-driver"]
+DEFAULT_VENDOR_PAGES = ["dashboard", "masterlist", "vendor-trucks", "fleet", "scan-app", "user-guide", "guide-vendor", "guide-driver"]
 # Simplified step-by-step user guide: shown to every role except New User.
 GUIDE_PAGE = "user-guide"
 VENDOR_GUIDE_PAGE = "guide-vendor"
@@ -999,9 +999,20 @@ ROLE_GUIDES_MARKER = "_role_guides_v1"
 # (only a Master Admin can save it). Configs saved before get it removed from Admin once;
 # after that the master admin may tick it again and that choice is kept.
 RV_ADMIN_MARKER = "_rv_admin_off_v1"
-# The Driver / Fleet Accounts page belongs beside Vendor Truck Assignment.
+# Driver / Fleet Accounts used to be its own page beside Vendor Truck Assignment. It is now
+# part of Fleet Management: a role that had the old page gets Fleet Management instead.
 VT_PAGE = "vendor-trucks"
 DA_PAGE = "driver-accounts"
+FLEET_PAGE = "fleet"
+
+def _fold_da_page(pages):
+    """Old 'driver-accounts' grant -> 'fleet' (the two pages were merged)."""
+    if not isinstance(pages, list) or DA_PAGE not in pages:
+        return pages
+    out = [p for p in pages if p != DA_PAGE]
+    if FLEET_PAGE not in out:
+        out.append(FLEET_PAGE)
+    return out
 ROLE_LABELS_BASE = {
     "viewer": "Viewer", "normal_user": "Normal User", "admin": "Admin",
     "master_admin": "Master Admin", "new_user": "New User (no access)",
@@ -1261,8 +1272,8 @@ async def remove_user(uid: int, request: Request):
 DEFAULT_ROLE_VISIBILITY = {
     "viewer": ["dashboard", "masterlist", "scan-app", "user-guide"],
     "normal_user": ["dashboard", "new-request", "masterlist", "pending", "scan-app", "user-guide"],
-    "admin": ["dashboard", "new-request", "masterlist", "pending", "fleet", "rates", "evaluation", "cost", "foul-trip-review", "trip-utilisation", "library", "users", "vendor-trucks", "driver-accounts", "scan-app", "user-guide", "guide-vendor", "guide-driver"],
-    "master_admin": ["dashboard", "new-request", "masterlist", "pending", "fleet", "rates", "evaluation", "cost", "foul-trip-review", "trip-utilisation", "library", "users", "role-visibility", "page-security", "storage-usage", "chat-alerts", "drive-backup", "vendor-trucks", "driver-accounts", "scan-app", "user-guide", "guide-vendor", "guide-driver"],
+    "admin": ["dashboard", "new-request", "masterlist", "pending", "fleet", "rates", "evaluation", "cost", "foul-trip-review", "trip-utilisation", "library", "users", "vendor-trucks", "scan-app", "user-guide", "guide-vendor", "guide-driver"],
+    "master_admin": ["dashboard", "new-request", "masterlist", "pending", "fleet", "rates", "evaluation", "cost", "foul-trip-review", "trip-utilisation", "library", "users", "role-visibility", "page-security", "storage-usage", "chat-alerts", "drive-backup", "vendor-trucks", "scan-app", "user-guide", "guide-vendor", "guide-driver"],
     "driver_fleet": ["scan-app"],
     "new_user": [],
     "_scan_app_v1": True,
@@ -1354,6 +1365,8 @@ def _merge_role_visibility(cfg):
     for k in list(out):
         if _admin_tools_barred(k) and isinstance(out.get(k), list):
             out[k] = [p for p in out[k] if p not in ADMIN_TOOL_PAGES]
+    for k in list(out):
+        out[k] = _fold_da_page(out[k])
     valid = set(BASE_ROLES) | {"vendor"} | live_vendors
     out[ROLE_LABELS_KEY] = {k: v for k, v in labels.items() if k in valid}
     return out
@@ -1393,6 +1406,8 @@ async def set_role_visibility(request: Request):
         else:
             expanded[role] = list(pages)
     for role in list(expanded):
+        expanded[role] = _fold_da_page(expanded[role])
+    for role in list(expanded):
         if _admin_tools_barred(role) and isinstance(expanded.get(role), list):
             expanded[role] = [p for p in expanded[role] if p not in ADMIN_TOOL_PAGES]
     expanded[ROLE_LABELS_KEY] = labels
@@ -1431,7 +1446,8 @@ def _account_is_active(acc_id):
     return None if a is None else _as_active(a.get("is_active"))
 
 # Optional port contact / receiving-hours fields (V43). Receiving hours are "HH:MM" (24h).
-PORT_EXTRA_FIELDS = ["contact_pic_name", "contact_pic_number", "receiving_from", "receiving_to"]
+# City (V51) is required: a new port must have one, and an edit cannot blank it.
+PORT_EXTRA_FIELDS = ["city", "contact_pic_name", "contact_pic_number", "receiving_from", "receiving_to"]
 _HHMM_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
 def _clean_port_extras(body, partial=False):
@@ -1446,6 +1462,9 @@ def _clean_port_extras(body, partial=False):
         if f in labels and v:
             if re.match(r"^\d:[0-5]\d$", v): v = "0" + v
             if not _HHMM_RE.match(v): raise HTTPException(400, labels[f] + " must be a time in HH:MM format (e.g. 08:00)")
+        if f == "city":
+            if not v: raise HTTPException(400, "City is required")
+            if len(v) > 100: raise HTTPException(400, "City is too long (max 100 characters)")
         if f == "contact_pic_name" and len(v) > 255: raise HTTPException(400, "Contact PIC Name is too long")
         if f == "contact_pic_number" and len(v) > 64: raise HTTPException(400, "Contact PIC Number is too long")
         out[f] = v
@@ -1871,6 +1890,70 @@ TRUCKS_RECONCILE_SQL = """UPDATE trucks SET status='available'
     WHERE is_active=1 AND status='assigned'
     AND NOT EXISTS (SELECT 1 FROM truck_requests r WHERE r.assigned_truck_id=trucks.id AND r.status_id NOT IN (4,5,7))"""
 
+# --- Driver name / phone kept in step between a truck and its Driver / Fleet account(s) ---
+# Fleet Management shows both on one page. A blank name or phone on one side is filled from
+# the other (truck <- its account, account <- its truck), and editing one side also changes the
+# other side when that side still held the old value.
+CONTACT_FIELDS = ("driver_name", "driver_phone")
+
+def _blank(v):
+    return not str(v or "").strip()
+
+def _sync_driver_contacts():
+    if LOCAL_MODE:
+        accts = _store.get("driver_accounts", [])
+        for t in _store["trucks"]:
+            mine = sorted([a for a in accts if a.get("truck_id") == t["id"]],
+                          key=lambda a: (0 if a.get("is_active", 1) else 1, a.get("id") or 0))
+            for f in CONTACT_FIELDS:
+                if _blank(t.get(f)):
+                    src = next((a.get(f) for a in mine if not _blank(a.get(f))), None)
+                    if src:
+                        t[f] = str(src).strip()
+                for a in mine:
+                    if _blank(a.get(f)) and not _blank(t.get(f)):
+                        a[f] = str(t.get(f)).strip()
+        return
+    try:
+        for f in CONTACT_FIELDS:
+            db_x(f"""UPDATE trucks t SET t.{f}=(SELECT da.{f} FROM driver_accounts da
+                WHERE da.truck_id=t.id AND da.{f} IS NOT NULL AND TRIM(da.{f})<>''
+                ORDER BY da.is_active DESC, da.id LIMIT 1)
+                WHERE (t.{f} IS NULL OR TRIM(t.{f})='') AND EXISTS (SELECT 1 FROM driver_accounts d2
+                WHERE d2.truck_id=t.id AND d2.{f} IS NOT NULL AND TRIM(d2.{f})<>'')""")
+            db_x(f"""UPDATE driver_accounts da JOIN trucks t ON da.truck_id=t.id SET da.{f}=t.{f}
+                WHERE (da.{f} IS NULL OR TRIM(da.{f})='') AND t.{f} IS NOT NULL AND TRIM(t.{f})<>''""")
+    except Exception as e:
+        print(f"[fleet] driver contact sync skipped: {e}")
+
+def _contact_follow(side, row_id, old, new):
+    """After a truck (side='truck') or an account (side='account') changed its driver name /
+    phone: the linked record(s) that still held the old value take the new one."""
+    for f in CONTACT_FIELDS:
+        if f not in new:
+            continue
+        o, n = str(old.get(f) or "").strip(), str(new.get(f) or "").strip()
+        if o == n or not o or not n:
+            continue   # a cleared value is filled back from the other side instead
+        if LOCAL_MODE:
+            if side == "truck":
+                for a in _store.get("driver_accounts", []):
+                    if a.get("truck_id") == row_id and str(a.get(f) or "").strip() == o:
+                        a[f] = n or None
+            else:
+                tid = old.get("truck_id")
+                for t in _store["trucks"]:
+                    if tid and t["id"] == tid and str(t.get(f) or "").strip() == o:
+                        t[f] = n
+            continue
+        try:
+            if side == "truck":
+                db_x(f"UPDATE driver_accounts SET {f}=%s WHERE truck_id=%s AND TRIM({f})=%s", (n or None, row_id, o))
+            elif old.get("truck_id"):
+                db_x(f"UPDATE trucks SET {f}=%s WHERE id=%s AND TRIM({f})=%s", (n, old.get("truck_id"), o))
+        except Exception as e:
+            print(f"[fleet] driver contact follow skipped: {e}")
+
 def build_trucks_query(scope_vid=None, status=None, available=None):
     q = """SELECT t.*, tt.name as truck_type_name, v.name as vendor_name,
         (SELECT COUNT(DISTINCT truck_request_id) FROM truck_request_history WHERE truck_id=t.id AND status_id IN (4,5,7)) as history_count
@@ -1885,6 +1968,7 @@ def build_trucks_query(scope_vid=None, status=None, available=None):
 @app.get("/api/trucks")
 def list_trucks(request: Request, status: Optional[str] = None, available: Optional[int] = None):
     scope_vid, _ = vendor_scope(request)
+    _sync_driver_contacts()
     if LOCAL_MODE:
         trucks = [row2d(t) for t in _store["trucks"]]
         for t in trucks:
@@ -1925,7 +2009,7 @@ def list_trucks(request: Request, status: Optional[str] = None, available: Optio
 
 @app.post("/api/trucks")
 async def create_truck(request: Request):
-    user = get_user(request)
+    user = require_page_unlock(request, FLEET_PAGE)
     is_admin = user.get("role") in ("master_admin", "admin")
     forced_vendor = None
     if not is_admin:
@@ -1948,7 +2032,7 @@ async def create_truck(request: Request):
 
 @app.put("/api/trucks/{tid}")
 async def update_truck(tid: int, request: Request):
-    user = get_user(request)
+    user = require_page_unlock(request, FLEET_PAGE)
     is_admin = user.get("role") in ("master_admin", "admin")
     forced_vendor = None
     if not is_admin:
@@ -1962,6 +2046,27 @@ async def update_truck(tid: int, request: Request):
     body = await request.json()
     if forced_vendor is not None:
         body["vendor_id"] = forced_vendor
+    if "plate_number" in body:
+        body["plate_number"] = str(body.get("plate_number") or "").strip().upper()
+        if not body["plate_number"]:
+            raise HTTPException(400, "Plate number is required")
+    for f in CONTACT_FIELDS:
+        if f in body:
+            body[f] = str(body.get(f) or "").strip()
+    if LOCAL_MODE:
+        prev = next((dict(t) for t in _store["trucks"] if t["id"] == tid), None)
+    else:
+        prev = db_1("SELECT driver_name, driver_phone FROM trucks WHERE id=%s", (tid,))
+    if not prev:
+        raise HTTPException(404, "Not found")
+    out = _update_truck_core(tid, body, request)
+    _contact_follow("truck", tid, prev, body)
+    _sync_driver_contacts()
+    if LOCAL_MODE:
+        return row2d(next((t for t in _store["trucks"] if t["id"] == tid), out))
+    return db_1("SELECT * FROM trucks WHERE id=%s", (tid,)) or out
+
+def _update_truck_core(tid, body, request):
     if LOCAL_MODE:
         for t in _store["trucks"]:
             if t["id"] == tid:
@@ -2006,7 +2111,7 @@ async def update_truck(tid: int, request: Request):
 
 @app.delete("/api/trucks/{tid}")
 def delete_truck(tid: int, request: Request):
-    user = get_user(request)
+    user = require_page_unlock(request, FLEET_PAGE)
     if user.get("role") not in ("master_admin", "admin"):
         _u, vid = require_vendor(request)
         own = next((t for t in _store["trucks"] if t["id"] == tid), None) if LOCAL_MODE else db_1("SELECT vendor_id FROM trucks WHERE id=%s", (tid,))
@@ -5631,13 +5736,13 @@ def _pw_ok(password, hashed, salt):
 
 # ---------------------------------------------------------------------------
 # Protected pages: one common password (set / changed / reset by the master admin) in
-# front of Driver / Fleet Accounts (non-vendor roles), Rate Management, Cost Analysis,
+# front of Fleet Management (with its Driver / Fleet accounts; non-vendor roles), Rate Management, Cost Analysis,
 # Trip Utilisation Review and Vendor Speed Performance. Every password change and every
 # unlock is written to page_lock_logs, which the app can only add to - never edit or delete.
 # ---------------------------------------------------------------------------
 
 PROTECTED_PAGES = {
-    "driver-accounts": "Driver / Fleet Accounts",
+    "fleet": "Fleet Management",
     "rates": "Rate Management",
     "cost": "Cost Analysis",
     "trip-utilisation": "Trip Utilisation Review",
@@ -5664,7 +5769,7 @@ def page_lock_enabled(row=None):
 def page_lock_applies(user, page, row=None):
     if page not in PROTECTED_PAGES or not page_lock_enabled(row):
         return False
-    if page == "driver-accounts" and is_vendor_role(user.get("role", "")):
+    if page == FLEET_PAGE and is_vendor_role(user.get("role", "")):
         return False
     return True
 
@@ -6793,8 +6898,9 @@ def _driver_trip_map(driver_ids):
 
 @app.get("/api/driver-accounts")
 def list_driver_accounts(request: Request):
-    require_page_unlock(request, "driver-accounts")
+    require_page_unlock(request, FLEET_PAGE)
     u, vid = require_vendor_or_admin(request)
+    _sync_driver_contacts()
     rows = _driver_rows(vid)
     trips = _driver_trip_map([d.get("id") for d in rows])
     out = []
@@ -6806,7 +6912,7 @@ def list_driver_accounts(request: Request):
 
 @app.post("/api/driver-accounts")
 async def create_driver_account(request: Request):
-    require_page_unlock(request, "driver-accounts")
+    require_page_unlock(request, FLEET_PAGE)
     u, vid = require_vendor_or_admin(request)
     body = await request.json()
     username = _clean_username(body.get("username"))
@@ -6839,15 +6945,17 @@ async def create_driver_account(request: Request):
              "override_hash": ov_hash, "override_salt": ov_salt,
              "active_trip_id": None, "created_at": nows(), "updated_at": nows()}
         _store["driver_accounts"].append(d)
+        _sync_driver_contacts()
         return _driver_public(_driver_row(d["id"]))
     did = db_i("""INSERT INTO driver_accounts (vendor_id,username,password_hash,password_salt,
         driver_name,driver_phone,is_active,truck_id,override_hash,override_salt)
         VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""", vals + (ov_hash, ov_salt))
+    _sync_driver_contacts()
     return _driver_public(_driver_row(did))
 
 @app.put("/api/driver-accounts/{did}")
 async def update_driver_account(did: int, request: Request):
-    require_page_unlock(request, "driver-accounts")
+    require_page_unlock(request, FLEET_PAGE)
     u, vid = require_vendor_or_admin(request)
     d = _driver_row(did)
     if not d:
@@ -6897,15 +7005,19 @@ async def update_driver_account(did: int, request: Request):
                         if s.get("driver_account_id") == did:
                             _store["driver_sessions"].pop(t, None)
                 x["updated_at"] = nows()
+                _contact_follow("account", did, d, body)
+                _sync_driver_contacts()
                 return _driver_public(_driver_row(did))
         raise HTTPException(404, "Driver account not found")
     params.append(did)
     db_x(f"UPDATE driver_accounts SET {','.join(sets)},updated_at=NOW() WHERE id=%s", tuple(params))
+    _contact_follow("account", did, d, body)
+    _sync_driver_contacts()
     return _driver_public(_driver_row(did))
 
 @app.delete("/api/driver-accounts/{did}")
 async def delete_driver_account(did: int, request: Request):
-    require_page_unlock(request, "driver-accounts")
+    require_page_unlock(request, FLEET_PAGE)
     u, vid = require_vendor_or_admin(request)
     d = _driver_row(did)
     if not d:
@@ -7886,7 +7998,7 @@ async def assign_trip_driver(trip_id: str, request: Request):
             raise HTTPException(403, "That driver account belongs to a different vendor than this trip")
     tid = d.get("truck_id")
     if not tid:
-        raise HTTPException(400, "This driver / fleet account has no truck - set one on the Driver / Fleet Accounts page first")
+        raise HTTPException(400, "This driver / fleet account has no truck - set one on the Fleet Management page first")
     base = _scan_base(rows)
     prev_drivers = {r.get("driver_account_id") for r in rows}
     _assign_truck_core(u, vid, trip_id, tid, keep_status=True)
@@ -9319,6 +9431,18 @@ def _web_last_read(email):
     row = db_1("SELECT last_read_id FROM web_alert_reads WHERE user_email=%s", (email,))
     return int(row["last_read_id"]) if row else 0
 
+# Override approval requests have their own tab under the bell, so they keep their own
+# "read up to" marker (stored beside the user's normal one under this suffix).
+WEB_OV_READ_SUFFIX = "#override"
+
+def _web_last_read_ov(email, general):
+    key = email + WEB_OV_READ_SUFFIX
+    if LOCAL_MODE:
+        reads = _store.get("web_alert_reads") or {}
+        return int(reads[key]) if key in reads else general
+    row = db_1("SELECT last_read_id FROM web_alert_reads WHERE user_email=%s", (key,))
+    return int(row["last_read_id"]) if row else general
+
 def _web_set_read(email, up_to):
     if LOCAL_MODE:
         reads = _store.setdefault("web_alert_reads", {})
@@ -9346,6 +9470,9 @@ def web_alert_feed(request: Request, after: int = 0):
     cache = {}
     rows = [r for r in _web_recent() if _web_visible(r, u, cache)]
     last_read = _web_last_read(u.get("email") or "")
+    last_read_ov = _web_last_read_ov(u.get("email") or "", last_read)
+    def _unread(r):
+        return r["id"] > (last_read_ov if r.get("alert_type") == OV_ALERT else last_read)
     out_rows = []
     for r in rows[:WEB_ALERT_LIST]:
         out_rows.append({"id": r["id"], "alert_type": r.get("alert_type"),
@@ -9354,7 +9481,8 @@ def web_alert_feed(request: Request, after: int = 0):
                          "title": r.get("title") or "", "body": r.get("body") or "",
                          "trip_id": r.get("trip_id") or "", "request_number": r.get("request_number") or "",
                          "request_id": r.get("request_id"), "created_at": to_gmt8(r.get("created_at")),
-                         "unread": r["id"] > last_read})
+                         "tab": "override" if r.get("alert_type") == OV_ALERT else "alerts",
+                         "unread": _unread(r)})
         if r.get("alert_type") == OV_ALERT and r.get("ref_id"):
             # An approval request: where it stands now, and whether this user may decide.
             rv = _ov_review(int(r["ref_id"]))
@@ -9362,21 +9490,32 @@ def web_alert_feed(request: Request, after: int = 0):
                 pub = _ov_pub(rv)
                 pub["can_decide"] = _ov_can_decide(u) and rv.get("status") == "pending"
                 out_rows[-1]["review"] = pub
+    ov_rows = [r for r in rows if r.get("alert_type") == OV_ALERT]
+    waiting = sum(1 for x in out_rows if (x.get("review") or {}).get("can_decide"))
     return {"enabled": bool(gets_any or rows), "items": out_rows,
-            "unread": sum(1 for r in rows if r["id"] > last_read),
+            "unread": sum(1 for r in rows if _unread(r)),
+            "unread_alerts": sum(1 for r in rows if r.get("alert_type") != OV_ALERT and _unread(r)),
+            "unread_override": sum(1 for r in ov_rows if _unread(r)),
+            "override_waiting": waiting,
             "latest_id": rows[0]["id"] if rows else 0,
             "new": [x for x in out_rows if x["id"] > int(after or 0)],
-            "last_read_id": last_read}
+            "last_read_id": last_read, "last_read_override_id": last_read_ov}
 
 @app.post("/api/alerts/read", tags=["alerts"])
 async def web_alert_read(request: Request):
-    """Mark the user's in-website alerts as read up to an alert id (all of them when omitted)."""
+    """Mark the user's in-website alerts as read up to an alert id (all of them when omitted).
+    `tab`: "alerts" (normal alerts only), "override" (override approval requests only) or
+    omitted (both)."""
     u = _web_user(request)
     try:
         body = await request.json()
     except Exception:
         body = {}
-    up_to = (body or {}).get("up_to") if isinstance(body, dict) else None
+    body = body if isinstance(body, dict) else {}
+    tab = body.get("tab")
+    if tab not in (None, "alerts", "override"):
+        raise HTTPException(400, "tab must be alerts or override")
+    up_to = body.get("up_to")
     if up_to is None:
         rows = _web_recent()
         up_to = rows[0]["id"] if rows else 0
@@ -9384,8 +9523,17 @@ async def web_alert_read(request: Request):
         up_to = int(up_to)
     except (TypeError, ValueError):
         raise HTTPException(400, "up_to must be an alert id")
-    _web_set_read(u.get("email") or "", max(0, up_to))
-    return {"ok": True, "last_read_id": _web_last_read(u.get("email") or "")}
+    email = u.get("email") or ""
+    general = _web_last_read(email)
+    ov_key = email + WEB_OV_READ_SUFFIX
+    # First time: the override marker starts where the normal one was.
+    _web_set_read(ov_key, _web_last_read_ov(email, general))
+    if tab in (None, "alerts"):
+        _web_set_read(email, max(0, up_to))
+    if tab in (None, "override"):
+        _web_set_read(ov_key, max(0, up_to))
+    return {"ok": True, "last_read_id": _web_last_read(email),
+            "last_read_override_id": _web_last_read_ov(email, general)}
 
 @app.post("/api/admin/web-alerts/test", tags=["admin"])
 def test_web_alert(request: Request):

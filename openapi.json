@@ -4946,7 +4946,7 @@
           "alerts"
         ],
         "summary": "Web Alert Read",
-        "description": "Mark the user's in-website alerts as read up to an alert id (all of them when omitted).",
+        "description": "Mark the user's in-website alerts as read up to an alert id (all of them when omitted).\n`tab`: \"alerts\" (normal alerts only), \"override\" (override approval requests only) or\nomitted (both).",
         "operationId": "web_alert_read_api_alerts_read_post",
         "responses": {
           "200": {
