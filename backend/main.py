@@ -3268,6 +3268,8 @@ def _bulk_parse_xlsx(content: bytes):
         raise HTTPException(400, "Cannot read this file - please upload the Excel template (.xlsx) or a CSV file")
     try:
         sheets = list(wb.worksheets)
+        for ws in sheets:
+            _xl_full_sheet(ws)
         order = [w for w in sheets if str(w.title).strip().lower() == "requests"] + \
                 [w for w in sheets if str(w.title).strip().lower() not in ("requests", "lists", "how to fill in")]
         for ws in order:
@@ -5335,6 +5337,15 @@ def _manifest_sheet_candidate(ws):
 
 MANIFEST_EXTS = (".xlsx", ".xlsm", ".csv")
 
+def _xl_full_sheet(ws):
+    """Read the whole sheet, not just the size the file declares. Some exporting tools
+    write a wrong size (e.g. 'A1' for a sheet with thousands of rows); openpyxl's fast
+    read-only mode would then see only that one cell and miss the header row."""
+    try:
+        ws.reset_dimensions()
+    except Exception:
+        pass
+
 class _CsvSheet:
     """A CSV file seen through the small part of the openpyxl worksheet API the manifest
     reader uses, so CSV and Excel manifests go through exactly the same column finding."""
@@ -5406,6 +5417,8 @@ def _parse_manifest(content: bytes, ext: str = ".xlsx"):
         sheets = list(wb.worksheets)
         if not sheets:
             raise HTTPException(400, "The Excel file has no worksheet")
+        for ws in sheets:
+            _xl_full_sheet(ws)
         found = []
         for ws in sheets:
             cand = _manifest_sheet_candidate(ws)
@@ -6768,6 +6781,8 @@ def _scan_summary(kind, rows, key, trip_rows=None):
             "scanned": scanned,
             "started": started,
             "closed": bool(closed), "closed_at": to_gmt8(closed),
+            # Only this driver account (signed in on the scanning app) may end the scan.
+            "driver_account_id": next((r.get("driver_account_id") for r in rows if r.get("driver_account_id")), None),
             "requests": [{"id": r.get("id"), "request_number": r.get("request_number"),
                           "drop_sequence": _drop_no(r, trip_rows or rows),
                           "account_name": r.get("account_name") or "",
@@ -7686,7 +7701,7 @@ async def scan_pickup_end(key: str, request: Request):
     rows = _rows_by_pickup_key(key)
     if not rows:
         raise HTTPException(404, "This scan link is not valid any more")
-    if not _may_close(request, body, key):
+    if not _may_close(request, body, key, rows):
         raise HTTPException(403, "Only the trip's driver, signed in on the scanning app, can end the pickup scan")
     if any(r.get("pickup_scan_closed_at") for r in rows):
         return _scan_summary("pickup", rows, key)
@@ -7846,6 +7861,8 @@ async def scan_unload_end(key: str, request: Request):
     stop, trip_rows = _unload_stop(rows)
     if stop[0].get("unload_scan_closed_at"):
         return _scan_summary("unload", stop, key, trip_rows)
+    if not _may_close(request, body, key, trip_rows):
+        raise HTTPException(403, "Only the trip's driver, signed in on the scanning app, can end the unloading scan")
     if not all(x.get("arrived_dest_datetime") for x in stop):
         raise HTTPException(409, "The driver must tap Arrived at destination for this drop first")
     # Typed bag counts (no manifest, no scans): {request id: count}; manual_count = the
@@ -7892,7 +7909,6 @@ async def scan_unload_end(key: str, request: Request):
             if x.get("id") in refs:
                 # Compared with the bags scanned at pickup for this request.
                 vals["unload_count_ref"] = refs[x.get("id")]
-        # Anyone on the unloading screen may end it: the scan link is the permission.
         _write_fields(x, vals, actor if x.get("id") in clean else None)
     stop2, trip2 = _unload_stop(_rows_by_unload_key(key) or rows)
     return _scan_summary("unload", stop2, key, trip2)
@@ -7905,15 +7921,21 @@ def _pickup_scan_row(bag, base):
     k = str(bag).lower()
     return next((x for x in _pickup_scans(base) if str(x.get("bag_id") or "").lower() == k), None)
 
-def _may_close(request, body, key):
+def _may_close(request, body, key, rows=None):
+    """Only the trip's own driver, signed in on the scanning app, may end a scan. Anyone
+    else who opens the scan link (another phone scanning the QR code) can scan bags but
+    cannot end the pickup or unloading scan."""
     tok = (request.headers.get("X-Scan-Token") or "").strip()
     if not tok:
         return False
     try:
-        get_driver(request)
-        return True
+        d = get_driver(request)
     except HTTPException:
         return False
+    if rows is None:
+        rows = _rows_by_pickup_key(key) or _rows_by_unload_key(key) or []
+    want = next((r.get("driver_account_id") for r in rows if r.get("driver_account_id")), None)
+    return bool(want) and d.get("id") == want
 
 SCAN_PHOTO_STAGES = {"pickup": "Pickup scan", "unload": "Unloading scan", "drop": ""}
 
