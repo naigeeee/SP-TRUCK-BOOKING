@@ -1995,20 +1995,51 @@ async def create_truck(request: Request):
     if not is_admin:
         _u, forced_vendor = require_vendor(request)
     body = await request.json()
-    plate = body.get("plate_number", "").strip().upper()
+    plate = " ".join(str(body.get("plate_number") or "").split()).upper()
     ttid = body.get("truck_type_id")
     vendor_id = forced_vendor if forced_vendor is not None else body.get("vendor_id")
+    dname = str(body.get("driver_name") or "").strip()
+    dphone = str(body.get("driver_phone") or "").strip()
     if not plate or not ttid: raise HTTPException(400, "Plate and type required")
     if LOCAL_MODE:
-        for t in _store["trucks"]:
-            if t["plate_number"] == plate: raise HTTPException(400, "Plate exists")
+        same = _plate_matches(plate)
+        if same:
+            raise HTTPException(400, f"Plate {same[0].get('plate_number')} is already in Fleet Management")
         tid = nid("trucks")
-        truck = {"id": tid, "plate_number": plate, "truck_type_id": ttid, "vendor_id": vendor_id, "driver_name": body.get("driver_name", ""), "driver_phone": body.get("driver_phone", ""), "status": "available", "is_active": True, "is_available": True, "created_at": nows(), "updated_at": nows()}
+        truck = {"id": tid, "plate_number": plate, "truck_type_id": ttid, "vendor_id": vendor_id, "driver_name": dname, "driver_phone": dphone, "status": "available", "is_active": True, "is_available": True, "created_at": nows(), "updated_at": nows()}
         _store["trucks"].append(truck)
         return truck
-    if db_1("SELECT id FROM trucks WHERE plate_number=%s", (plate,)): raise HTTPException(400, "Plate exists")
-    tid = db_i("INSERT INTO trucks (plate_number,truck_type_id,vendor_id,driver_name,driver_phone) VALUES (%s,%s,%s,%s,%s)", (plate, ttid, vendor_id, body.get("driver_name", ""), body.get("driver_phone", "")))
+    same = _plate_matches(plate)
+    live = next((t for t in same if t.get("is_active", 1) not in (0, False)), None)
+    if live:
+        raise HTTPException(400, f"Plate {live.get('plate_number')} is already in Fleet Management")
+    if same:
+        # A deleted truck keeps its row (its past trips point to it) and the plate is unique,
+        # so adding the plate again brings that truck back with the new details.
+        old = next((t for t in same if t.get("plate_number") == plate), same[0])
+        if old.get("plate_number") != plate and db_1("SELECT id FROM trucks WHERE plate_number=%s AND id<>%s", (plate, old["id"])):
+            plate = old.get("plate_number")
+        db_x("""UPDATE trucks SET plate_number=%s, truck_type_id=%s, vendor_id=%s, driver_name=%s, driver_phone=%s,
+            status='available', is_available=1, is_active=1 WHERE id=%s""",
+             (plate, ttid, vendor_id, dname, dphone, old["id"]))
+        out = db_1("SELECT * FROM trucks WHERE id=%s", (old["id"],))
+        out["reactivated"] = True
+        return out
+    tid = db_i("INSERT INTO trucks (plate_number,truck_type_id,vendor_id,driver_name,driver_phone) VALUES (%s,%s,%s,%s,%s)", (plate, ttid, vendor_id, dname, dphone))
     return db_1("SELECT * FROM trucks WHERE id=%s", (tid,))
+
+def _plate_key(p):
+    """A plate # compared without spaces / dashes and case: 'CBA 2100' = 'CBA2100' = 'cba-2100'."""
+    return re.sub(r"[\s\-]+", "", str(p or "")).upper()
+
+def _plate_matches(plate, other_than=None):
+    """Trucks (deleted ones too in the database) whose plate # is the same as this one."""
+    k = _plate_key(plate)
+    if LOCAL_MODE:
+        return [t for t in _store["trucks"] if _plate_key(t.get("plate_number")) == k and t["id"] != other_than]
+    rows = db_q("""SELECT id, plate_number, is_active FROM trucks
+        WHERE REPLACE(REPLACE(REPLACE(UPPER(plate_number),' ',''),'-',''),'\\t','')=%s""", (k,))
+    return [r for r in rows if r["id"] != other_than]
 
 @app.put("/api/trucks/{tid}")
 async def update_truck(tid: int, request: Request):
@@ -2027,9 +2058,15 @@ async def update_truck(tid: int, request: Request):
     if forced_vendor is not None:
         body["vendor_id"] = forced_vendor
     if "plate_number" in body:
-        body["plate_number"] = str(body.get("plate_number") or "").strip().upper()
+        body["plate_number"] = " ".join(str(body.get("plate_number") or "").split()).upper()
         if not body["plate_number"]:
             raise HTTPException(400, "Plate number is required")
+        same = _plate_matches(body["plate_number"], other_than=tid)
+        if any(t.get("is_active", 1) not in (0, False) for t in same):
+            raise HTTPException(400, f"Plate {body['plate_number']} is already in Fleet Management")
+        if same:
+            raise HTTPException(400, f"Plate {body['plate_number']} belongs to a deleted truck - use Add Truck with this "
+                                     "plate to bring that truck back (its past trips stay with it)")
     for f in CONTACT_FIELDS:
         if f in body:
             body[f] = str(body.get(f) or "").strip()
@@ -9396,10 +9433,29 @@ def _web_roles_for(atype):
         cfg = _web_config()
     except Exception:
         return []
-    roles = cfg["roles"].get(atype, []) if cfg["enabled"] else []
     if atype == OV_ALERT:
-        roles = [r for r in roles if r != "vendor"]   # approvals are for internal users only
-    return roles
+        # An approval request is part of the work, not just a notice: the driver cannot end
+        # the pickup scan until someone decides. So it ignores the "Send in-website alerts"
+        # switch, never goes to vendors, and always reaches Master Admin (who can decide).
+        return _ov_alert_roles(cfg)
+    return cfg["roles"].get(atype, []) if cfg["enabled"] else []
+
+def _ov_alert_roles(cfg=None):
+    cfg = cfg or _web_config()
+    roles = [r for r in (cfg["roles"].get(OV_ALERT) or []) if r != "vendor"]
+    return roles + (["master_admin"] if "master_admin" not in roles else [])
+
+def _ov_sees(user):
+    """Whether this user gets override approval requests under the bell - worked out from
+    the settings now (not when the request was sent), so ticking a role later also shows
+    it the requests that are still waiting."""
+    role = str((user or {}).get("role") or "")
+    if not role or is_vendor_role(role) or role in ("vendor", DRIVER_FLEET_ROLE, "new_user"):
+        return False
+    try:
+        return role in _ov_alert_roles()
+    except Exception:
+        return role == "master_admin"
 
 def _web_role_key(role):
     """The grid column a user's role falls under ("vendor" for every vendor role)."""
@@ -9475,6 +9531,10 @@ def _web_visible(row, user, vid_cache):
     email = (user or {}).get("email") or ""
     if row.get("target_email"):
         return row["target_email"] == email
+    if row.get("alert_type") == OV_ALERT:
+        if "ov" not in vid_cache:
+            vid_cache["ov"] = _ov_sees(user)
+        return vid_cache["ov"]
     key = _web_role_key(user.get("role"))
     if not key or key not in str(row.get("roles") or "").split(","):
         return False
@@ -9491,6 +9551,18 @@ def _web_recent(after_id=0):
                 if str(r.get("created_at")) >= since and r["id"] > after_id][:500]
     return db_q("""SELECT * FROM web_alerts WHERE created_at >= %s AND id > %s
         ORDER BY id DESC LIMIT 500""", (since, int(after_id)))
+
+WEB_OV_LIST = 200   # override approval requests listed under the bell (all of the last 7 days)
+
+def _web_recent_ov():
+    """Override approval requests of the window, fetched on their own so busy days of other
+    alerts can never push a waiting request out of the list."""
+    since = (datetime.now(_GMT8) - timedelta(days=WEB_ALERT_WINDOW_DAYS)).strftime("%Y-%m-%d %H:%M:%S")
+    if LOCAL_MODE:
+        return [dict(r) for r in reversed(_store.get("web_alerts", []))
+                if r.get("alert_type") == OV_ALERT and str(r.get("created_at")) >= since][:WEB_OV_LIST]
+    return db_q("""SELECT * FROM web_alerts WHERE alert_type=%s AND created_at >= %s
+        ORDER BY id DESC LIMIT %s""", (OV_ALERT, since, WEB_OV_LIST))
 
 def _web_last_read(email):
     if LOCAL_MODE:
@@ -9533,15 +9605,20 @@ def web_alert_feed(request: Request, after: int = 0):
     _web_cleanup()
     cfg = _web_config()
     key = _web_role_key(u.get("role"))
-    gets_any = cfg["enabled"] and bool(key) and any(key in v for v in cfg["roles"].values())
+    sees_ov = _ov_sees(u)
+    gets_any = (cfg["enabled"] and bool(key) and any(key in v for v in cfg["roles"].values())) or sees_ov
     cache = {}
-    rows = [r for r in _web_recent() if _web_visible(r, u, cache)]
+    plain = [r for r in _web_recent() if r.get("alert_type") != OV_ALERT and _web_visible(r, u, cache)]
+    ov_rows = [r for r in _web_recent_ov() if _web_visible(r, u, cache)]
+    rows = sorted(plain + ov_rows, key=lambda r: r["id"], reverse=True)
     last_read = _web_last_read(u.get("email") or "")
     last_read_ov = _web_last_read_ov(u.get("email") or "", last_read)
     def _unread(r):
         return r["id"] > (last_read_ov if r.get("alert_type") == OV_ALERT else last_read)
     out_rows = []
-    for r in rows[:WEB_ALERT_LIST]:
+    # The latest alerts, plus every approval request of the window (their own tab).
+    listed = sorted(plain[:WEB_ALERT_LIST] + ov_rows, key=lambda r: r["id"], reverse=True)
+    for r in listed:
         out_rows.append({"id": r["id"], "alert_type": r.get("alert_type"),
                          "alert_label": CHAT_ALERT_LABEL.get(r.get("alert_type"), r.get("alert_type")),
                          "emoji": CHAT_ALERT_EMOJI.get(r.get("alert_type"), ""),
@@ -9557,7 +9634,6 @@ def web_alert_feed(request: Request, after: int = 0):
                 pub = _ov_pub(rv)
                 pub["can_decide"] = _ov_can_decide(u) and rv.get("status") == "pending"
                 out_rows[-1]["review"] = pub
-    ov_rows = [r for r in rows if r.get("alert_type") == OV_ALERT]
     waiting = sum(1 for x in out_rows if (x.get("review") or {}).get("can_decide"))
     return {"enabled": bool(gets_any or rows), "items": out_rows,
             "unread": sum(1 for r in rows if _unread(r)),
