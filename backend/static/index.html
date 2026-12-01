@@ -283,7 +283,7 @@ body.scan-mode .layout{display:none}
 #qrReader{width:100%;border-radius:10px;overflow:hidden;background:#000;margin-top:10px}
 #qrReader:empty{display:none}
 #qrReader video{width:100%!important;height:auto!important;object-fit:contain!important;transform:none;display:block}
-.sc-cam{position:relative}.sc-cam-box{position:absolute;left:6%;right:6%;top:18%;bottom:18%;border:2px solid rgba(16,185,129,.9);border-radius:10px;box-shadow:0 0 0 9999px rgba(0,0,0,.18);pointer-events:none;overflow:hidden}.sc-cam-line{position:absolute;left:0;right:0;height:2px;background:rgba(239,68,68,.85);top:50%;animation:scLine 1.6s ease-in-out infinite alternate}@keyframes scLine{from{top:12%}to{top:88%}}.sc-focus{position:absolute;width:64px;height:64px;margin:-32px 0 0 -32px;border:2px solid #FCD34D;border-radius:50%;pointer-events:none;animation:scFocus .9s ease-out forwards}@keyframes scFocus{from{transform:scale(1.4);opacity:1}to{transform:scale(.8);opacity:0}}.sc-zooms{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;align-items:center;margin-top:8px}.sc-close{display:flex;flex-direction:column;align-items:center;gap:8px;margin-top:8px}.sc-closebtn{padding:8px 16px}.sc-fd{display:flex;align-items:center;gap:10px;width:100%;max-width:340px;color:#D1D5DB;font-size:13px}.sc-fd input{flex:1;accent-color:#10B981}.sc-fd span:last-child{min-width:44px;text-align:right}.sc-info{margin-top:8px;font-size:12px;color:#9CA3AF}.sc-info summary{cursor:pointer}.sc-info div{margin-top:4px;line-height:1.5;word-break:break-word}.sc-zoomnow{flex-basis:100%;text-align:center;font-size:12px;color:#9CA3AF}.sc-zoom:disabled{opacity:.35;cursor:default}.sc-zstep{min-width:42px!important;padding:8px 0!important}.sc-zoom{min-width:48px;padding:8px 10px;border-radius:999px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);color:#E5E7EB;font-weight:700;font-size:15px;cursor:pointer}.sc-zoom.on{background:#10B981;border-color:#10B981;color:#fff}
+.sc-cam{position:relative}.sc-cam-box{position:absolute;left:6%;right:6%;top:18%;bottom:18%;border:2px solid rgba(16,185,129,.9);border-radius:10px;box-shadow:0 0 0 9999px rgba(0,0,0,.18);pointer-events:none;overflow:hidden}.sc-cam-line{position:absolute;left:0;right:0;height:2px;background:rgba(239,68,68,.85);top:50%;animation:scLine 1.6s ease-in-out infinite alternate}@keyframes scLine{from{top:12%}to{top:88%}}.sc-pick{display:flex;align-items:center;gap:10px;margin-top:8px;color:#D1D5DB;font-size:14px}.sc-pick span{white-space:nowrap}.sc-pick select{flex:1;min-width:0;padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:#1F2937;color:#F9FAFB;font-size:15px}
 .sc-lock{color:#64748B!important;margin-top:4px}
 .ml-scan-link{font-size:11.5px;color:var(--pri);white-space:nowrap;text-decoration:none;font-weight:600}
 .ml-scan-link:hover{text-decoration:underline}
@@ -813,7 +813,7 @@ body.scan-mode .layout{display:none}
 <div class="card-h"><h3><i class="fas fa-barcode"></i> 3. Step 2 &ndash; Pickup scan (load the bags)</h3><a href="javascript:void(0)" onclick="return guideJump(this,'top')" style="font-size:12px;color:var(--muted);text-decoration:none"><i class="fas fa-arrow-up"></i> Top</a></div>
 <div class="card-b">
 <ol class="guide-steps"><li>Tap <strong>Open pickup scan</strong>. Scan each bag with <strong>Scan with camera</strong>, or type the bag ID and tap <strong>Record bag</strong>. On a scanner device (e.g. Kaicom), just press the device's <strong>scan key</strong>. The scan key and <strong>Scan with camera</strong> cannot be used at the same time: tap <strong>Stop camera</strong> first (if you press the scan key while the camera is on, the app turns the camera off &mdash; press the scan key again).</li><li><span style="color:#16A34A"><strong>Green + chime</strong></span> = bag accepted. <span style="color:#DC2626"><strong>Red + siren</strong></span> = not accepted (at pickup: not on the manifest; at unloading: not loaded for this drop). <span style="color:#D97706"><strong>Amber + siren</strong></span> = already scanned (not recorded twice).</li><li>To clear a bag ID you typed or scanned, tap the <strong><i class="fas fa-xmark"></i></strong> at the right of the bag ID box &mdash; the whole ID is removed in one tap.</li><li>A bag <strong>not on the manifest</strong>: the app asks <em>Record as override?</em> &mdash; tap <strong>Yes, record as override</strong> (or <strong>No, do not record</strong>). Each override bag needs the office&rsquo;s approval.</li><li><strong>Pickup remarks</strong> (optional): type anything about the pickup (e.g. damaged bags, waiting time, who handed over the bags) in the <strong>Pickup remarks</strong> box and tap <strong>Save remarks</strong>. They are also saved when you tap <strong>End pickup scan</strong>, go on every request of the trip, and can be changed until the pickup scan is ended.</li><li><strong>Photos on the scan page</strong> (optional, pickup and unloading): under <strong>Photos</strong>, tap <strong>Take photo</strong> as many times as you need and/or <strong>From gallery</strong> to pick several, then tap <strong>Upload all</strong> to send them in one go. Each photo gets the location stamp and is saved on every request of the trip (pickup) or of the drop / stop (unloading), named <em>Pickup scan - &hellip;</em> or <em>Unloading scan - &hellip;</em>. They count towards the <strong>25&nbsp;MB per request</strong> limit (no limit on the number of files).</li><li>When every bag is loaded, tap <strong>End pickup scan</strong>, check the summary and tap <strong>Confirm</strong> (or <strong>Resume scanning</strong> if bags are missing). Manifest IDs that were never scanned show as <strong>(Discrepancy)</strong>. Only you &mdash; signed in as the trip&rsquo;s driver &mdash; see this button; a helper phone can record bags but cannot end the scan.</li><li><strong>No manifest and no bags scanned</strong> for a request? The summary asks for its <strong>Bag count</strong> &mdash; type how many bags / cartons were loaded before you tap Confirm. That request&rsquo;s Start Loading time is recorded when you confirm the count (End Loading is still recorded when you tap End loading). If the request has a manifest, or any bag was scanned for it, the count comes from the scans and cannot be typed.</li><li><strong>Ending the pickup scan with override bags</strong>: the summary shows how many there are and sends them to the office for approval automatically. Wait in the popup &mdash; <strong>Confirm</strong> stays greyed out until the office <strong>approves</strong> or <strong>rejects</strong> them (it updates by itself). If they are rejected, take those bags off the truck; they are not accepted at unloading. Scanned more override bags after a decision? They are sent again.</li></ol>
-<div class="guide-tip"><i class="fas fa-lightbulb"></i> The camera uses the phone&rsquo;s main back camera (never the front camera) and reads barcodes at any angle &mdash; no need to turn the bag. To scan up close, tap <strong>Close-up</strong>: the camera focuses at its nearest distance (about 8&ndash;10 cm on most phones) &mdash; hold the phone that far from the label and, if the bars still look soft, move the <strong>Focus</strong> slider. Tap it again to go back to automatic focus. The phone remembers your choice. Use <strong>&minus;</strong> / <strong>+</strong> or <strong>1&times;</strong> / <strong>2&times;</strong> / <strong>3&times;</strong> to zoom (phones with a wide lens also get e.g. <strong>0.6&times;</strong>); zoom in when the label is far away. Without Close-up, tap the picture to focus. Each barcode is read once; hold steady until you hear the chime. In a dark truck, tap <strong>Light</strong>. (Close-up, zoom, tap-to-focus and Light show only on phones that support them.) Another phone can help scan: it opens the <strong>Scan link</strong> QR code shown under the scan screen (it can record bags, but only you can end the scan).</div>
+<div class="guide-tip"><i class="fas fa-lightbulb"></i> The camera opens the phone&rsquo;s main back camera (never the front camera) and reads barcodes at any angle &mdash; no need to turn the bag. Phones with several back cameras show a <strong>Camera</strong> list under the picture: pick another back camera if the picture is blurry (for example a lens that focuses better up close). The phone remembers your choice. Each barcode is read once; hold steady until you hear the chime. In a dark truck, tap <strong>Light</strong> (shown when the phone has a torch). Another phone can help scan: it opens the <strong>Scan link</strong> QR code shown under the scan screen (it can record bags, but only you can end the scan).</div>
 <div class="g-shots"><figure class="g-shot"><a href="/guide/d03-pickup.jpg?v=20261201" target="_blank" rel="noopener" title="Open full size"><img src="/guide/d03-pickup.jpg?v=20261201" alt="A bag accepted (left). A bag not on the manifest asks you to confirm before it is recorded as an override bag (right)." loading="lazy"></a><figcaption><i class="fas fa-image"></i> A bag accepted (left). A bag not on the manifest asks you to confirm before it is recorded as an <strong>override bag</strong> (right).</figcaption></figure><figure class="g-shot"><a href="/guide/d03b-pickup-photos.jpg?v=20261201" target="_blank" rel="noopener" title="Open full size"><img src="/guide/d03b-pickup-photos.jpg?v=20261201" alt="Take several photos, then Upload all (left). Type Pickup remarks and tap Save remarks (right)." loading="lazy"></a><figcaption><i class="fas fa-image"></i> Take several photos, then <strong>Upload all</strong> (left). Type <strong>Pickup remarks</strong> and tap Save remarks (right).</figcaption></figure><figure class="g-shot"><a href="/guide/d04-end-pickup.jpg?v=20261201" target="_blank" rel="noopener" title="Open full size"><img src="/guide/d04-end-pickup.jpg?v=20261201" alt="Override bags wait for the office: Confirm is greyed out (left) until they approve or reject; once approved, tap Confirm (right)." loading="lazy"></a><figcaption><i class="fas fa-image"></i> Override bags wait for the office: <strong>Confirm</strong> is greyed out (left) until they approve or reject. Once approved, tap Confirm (right).</figcaption></figure></div>
 </div></div>
 <div class="card" style="margin-bottom:16px;scroll-margin-top:90px" data-gid="gd-depart">
@@ -837,7 +837,7 @@ body.scan-mode .layout{display:none}
 <div class="card" style="margin-bottom:16px;scroll-margin-top:90px" data-gid="gd-help">
 <div class="card-h"><h3><i class="fas fa-life-ring"></i> 7. Problems and fixes</h3><a href="javascript:void(0)" onclick="return guideJump(this,'top')" style="font-size:12px;color:var(--muted);text-decoration:none"><i class="fas fa-arrow-up"></i> Top</a></div>
 <div class="card-b">
-<ol class="guide-steps"><li><strong>Cannot sign in</strong> &mdash; check the username and password with your vendor; the account may have been switched off.</li><li><strong>No trip in My trips</strong> &mdash; your vendor has not assigned you yet.</li><li><strong>A step is locked</strong> &mdash; finish the step shown in the lock message first.</li><li><strong>No End pickup scan / End Unloading Scan button</strong> &mdash; you are not signed in as this trip&rsquo;s driver (for example on a helper phone opened from the QR code). End the scan on the phone signed in with the trip&rsquo;s account.</li><li><strong>Camera does not open</strong> &mdash; allow camera access for this site in your phone browser and close any other app using the camera (such as the device's own scanner app), then try again. On a scanner device (e.g. Kaicom), you can skip the camera and just press the scan key. You can always type the bag ID.</li><li><strong>Picture is blurry / camera does not pick up a barcode</strong> &mdash; for close labels tap <strong>Close-up</strong> and hold the phone about 8&ndash;10 cm away (fine-tune with the <strong>Focus</strong> slider). For far labels, turn Close-up off and zoom in (<strong>+</strong>). Tap <strong>Light</strong> if it is dark and wipe the camera lens. Still blurry? Open <strong>Camera details</strong> under the camera and send a screenshot to your admin. Crumpled or torn labels: type the bag ID instead.</li><li><strong>Scan key does nothing</strong> &mdash; make sure the camera is stopped (the button shows <strong>Scan with camera</strong>). If it still does not read, close the browser tab, reopen the app link and try again.</li><li><strong>Red or amber + siren on a bag</strong> &mdash; read the message: red at pickup = not on the manifest (confirm it as an override bag if it should go on the truck); red at unloading = the bag was not loaded for this drop (the message says which drop it belongs to); amber = already scanned (no action needed).</li><li><strong>&ldquo;Location not captured&rdquo;</strong> &mdash; turn on Location / GPS on the phone and allow <strong>Location</strong> for this site in the browser. The step is still recorded; only the location is missing.</li><li><strong>End Unloading Scan will not confirm</strong> &mdash; bags were scanned at pickup but none at unloading: type the <strong>Unloading bag count</strong> in the box marked <em>required</em>.</li><li><strong>A photo stays in the list after Upload all</strong> &mdash; the request would pass 25&nbsp;MB of files. Remove some photos (or ask the office to remove files) and try again.</li></ol>
+<ol class="guide-steps"><li><strong>Cannot sign in</strong> &mdash; check the username and password with your vendor; the account may have been switched off.</li><li><strong>No trip in My trips</strong> &mdash; your vendor has not assigned you yet.</li><li><strong>A step is locked</strong> &mdash; finish the step shown in the lock message first.</li><li><strong>No End pickup scan / End Unloading Scan button</strong> &mdash; you are not signed in as this trip&rsquo;s driver (for example on a helper phone opened from the QR code). End the scan on the phone signed in with the trip&rsquo;s account.</li><li><strong>Camera does not open</strong> &mdash; allow camera access for this site in your phone browser and close any other app using the camera (such as the device's own scanner app), then try again. On a scanner device (e.g. Kaicom), you can skip the camera and just press the scan key. You can always type the bag ID.</li><li><strong>Picture is blurry / camera does not pick up a barcode</strong> &mdash; move the phone a little further from the label (most phone cameras cannot focus closer than about 10 cm), keep it still for a second, and wipe the camera lens. If the phone has several back cameras, pick another one from the <strong>Camera</strong> list under the picture. Tap <strong>Light</strong> if it is dark. Crumpled or torn labels: type the bag ID instead.</li><li><strong>Scan key does nothing</strong> &mdash; make sure the camera is stopped (the button shows <strong>Scan with camera</strong>). If it still does not read, close the browser tab, reopen the app link and try again.</li><li><strong>Red or amber + siren on a bag</strong> &mdash; read the message: red at pickup = not on the manifest (confirm it as an override bag if it should go on the truck); red at unloading = the bag was not loaded for this drop (the message says which drop it belongs to); amber = already scanned (no action needed).</li><li><strong>&ldquo;Location not captured&rdquo;</strong> &mdash; turn on Location / GPS on the phone and allow <strong>Location</strong> for this site in the browser. The step is still recorded; only the location is missing.</li><li><strong>End Unloading Scan will not confirm</strong> &mdash; bags were scanned at pickup but none at unloading: type the <strong>Unloading bag count</strong> in the box marked <em>required</em>.</li><li><strong>A photo stays in the list after Upload all</strong> &mdash; the request would pass 25&nbsp;MB of files. Remove some photos (or ask the office to remove files) and try again.</li></ol>
 </div></div>
 </div>
 </section>
@@ -5959,7 +5959,7 @@ const SC_PASSES=[];
 const SC_ANG=[0,10,20,30,40,50,60,70,80],SC_ANG2=[0,20,40,60,80,10,30,50,70];
 SC_ANG.forEach(a=>SC_PASSES.push({a,s:1,k:0}));SC_ANG2.forEach(a=>SC_PASSES.push({a,s:2,k:0}));
 SC_ANG.forEach(a=>SC_PASSES.push({a,s:1,k:1}));SC_ANG2.forEach(a=>SC_PASSES.push({a,s:2,k:1}));
-const SC_ZOOM_KEY='scan_cam_zoom';
+const SC_PICK_KEY='scan_cam_pick';   // the back camera the driver picked from the list
 /* Unsharp mask on an RGBA picture, in place (grey result): about 2 px blur, strength 4.
    Runs in the reader's worker; kept free of outside names so it can be copied there. */
 function scSharpen(d,w,h){
@@ -6097,137 +6097,35 @@ async function scCamLoop(cam){
         if(img){busyZx=true;scZxRead(img,p.k).then(t=>{if(t&&cam.on)scCamOnRead(t)}).finally(()=>{busyZx=false})}
       }
     }
-    // Nothing read for 6 s: ask for continuous focus again (some phones drop out of it).
-    if(cam.canRefocus&&!cam.close&&!scCamHold&&Date.now()-Math.max(cam.lastFocus||0,scCamLastAt||0)>6000){cam.lastFocus=Date.now();scCamSet(cam,{focusMode:'continuous'})}
     cam.timer=setTimeout(()=>{cam.raf=requestAnimationFrame(tick)},40);
   };
   tick();
 }
-/* Camera settings, each applied on its own so one the phone refuses does not undo the others:
-   continuous focus, zoom (1x unless the driver chose another), close-up focus, and the torch. */
+/* Continuous focus where the camera allows it (most phones do this anyway), and torch support. */
 async function scCamSet(cam,c){try{await cam.track.applyConstraints({advanced:[c]});return true}catch(e){return false}}
 async function scCamTune(cam){
   let caps={};try{caps=cam.track.getCapabilities?cam.track.getCapabilities()||{}:{}}catch(e){caps={}}
-  cam.caps=caps;
-  const fm=Array.isArray(caps.focusMode)?caps.focusMode:[];
-  if(fm.includes('continuous'))await scCamSet(cam,{focusMode:'continuous'});
-  cam.canRefocus=fm.includes('continuous')&&fm.includes('single-shot');
-  cam.canPoint=!!caps.pointsOfInterest||cam.canRefocus;
-  cam.zooms=[];
-  const z=caps.zoom;
-  if(z&&typeof z.max==='number'&&(z.max>=1.5||(z.min||1)<1)){
-    // zmin below 1 = the phone's wide lens (e.g. 0.6x); zmax capped at 10x.
-    cam.zmin=Math.round(Math.max(0.1,z.min||1)*10)/10;cam.zmax=Math.round(Math.min(10,z.max)*10)/10;
-    cam.zooms=[cam.zmin<1?cam.zmin:null,1,2,3].filter(v=>v!=null&&v>=cam.zmin&&v<=cam.zmax);
-    let want=1;try{const sv=parseFloat(localStorage.getItem(SC_ZOOM_KEY)||'');if(sv>0)want=sv}catch(e){}
-    want=Math.min(cam.zmax,Math.max(cam.zmin,want));
-    if(await scCamSet(cam,{zoom:want}))cam.zoom=want;else cam.zooms=[];
-  }
-  // Close-up: manual focus at the lens's nearest distance (phones that report focusDistance).
-  const fd=caps.focusDistance;
-  cam.fdMin=fd&&typeof fd.min==='number'&&isFinite(fd.min)&&fd.min>0?fd.min:0;
-  cam.canClose=fm.includes('manual')&&cam.fdMin>0;
-  if(cam.canClose){
-    cam.fdMax=Math.max(cam.fdMin+0.05,Math.min(typeof fd.max==='number'&&isFinite(fd.max)?fd.max:1,0.6));
-    cam.fdStep=fd.step>0?fd.step:0.005;
-    let on=false;try{on=localStorage.getItem(SC_CLOSE_KEY)==='1'}catch(e){}
-    if(on)await scCamCloseSet(cam,true,true);
-  }
-  cam.lastFocus=Date.now();
+  if(Array.isArray(caps.focusMode)&&caps.focusMode.includes('continuous'))await scCamSet(cam,{focusMode:'continuous'});
   cam.torch=!!caps.torch;
 }
-const SC_CLOSE_KEY='scan_cam_close';
-/* Close-up on: zoom 1x and focus fixed at the nearest distance (the slider fine-tunes it).
-   Off: back to the phone's automatic focus. */
-async function scCamCloseSet(cam,on,quiet){
-  if(!cam||!cam.canClose)return;
-  if(on){
-    if(cam.zooms&&cam.zooms.length&&cam.zoom!==1&&cam.zmin<=1&&await scCamSet(cam,{zoom:1}))cam.zoom=1;
-    cam.fd=cam.fd||cam.fdMin;
-    cam.close=await scCamSet(cam,{focusMode:'manual',focusDistance:cam.fd});
-  }else{
-    cam.close=false;await scCamSet(cam,{focusMode:'continuous'});cam.lastFocus=Date.now();
-  }
-  try{localStorage.setItem(SC_CLOSE_KEY,cam.close?'1':'0')}catch(e){}
-  if(!quiet)scCamToolsRefresh(cam);
+/* A readable name for each back camera in the list. */
+function scCamName(b,n){
+  const l=String(b.label||'').trim(),m=l.match(/camera2 (\d+)/i);
+  if(m)return (m[1]==='0'?'Main back camera':'Back camera '+(n+1))+' (camera2 '+m[1]+')';
+  return l||('Back camera '+(n+1));
 }
-function scCamClose(){const cam=scanCam;if(cam)scCamCloseSet(cam,!cam.close)}
-async function scCamFocusDist(v){
-  const cam=scanCam;if(!cam||!cam.close)return;
-  cam.fd=Math.min(cam.fdMax,Math.max(cam.fdMin,parseFloat(v)||cam.fdMin));
-  await scCamSet(cam,{focusMode:'manual',focusDistance:cam.fd});
-  const el=document.getElementById('scFdTxt');if(el)el.textContent=Math.round(cam.fd*100)+' cm';
-  const h=document.getElementById('scCamHint');if(h)h.innerHTML=scCamHint(cam);
+function scCamPickHtml(){
+  const list=(scCamBacks||[]).slice();
+  if(scCamId&&!list.some(b=>b.id===scCamId))list.unshift({id:scCamId,label:(scanCam&&scanCam.track&&scanCam.track.label)||'Current camera'});
+  if(list.length<2)return '';
+  return '<label class="sc-pick"><span><i class="fas fa-camera"></i> Camera</span><select id="scCamPick" onchange="scCamPick(this.value)">'+
+    list.map((b,n)=>'<option value="'+esc(b.id)+'"'+(b.id===scCamId?' selected':'')+'>'+esc(scCamName(b,n))+'</option>').join('')+'</select></label>';
 }
-function scCamFocusHtml(cam){
-  if(!cam.canClose)return '';
-  return '<div class="sc-close"><button type="button" class="sc-zoom sc-closebtn'+(cam.close?' on':'')+'" onclick="scCamClose()"><i class="fas fa-magnifying-glass-plus"></i> Close-up '+(cam.close?'on':'off')+'</button>'+
-    (cam.close?'<label class="sc-fd"><span>Focus</span><input type="range" min="'+cam.fdMin+'" max="'+cam.fdMax+'" step="'+cam.fdStep+'" value="'+cam.fd+'" oninput="scCamFocusDist(this.value)"><span id="scFdTxt">'+Math.round(cam.fd*100)+' cm</span></label>':'')+'</div>';
-}
-function scCamHint(cam){
-  if(cam.close)return 'Close-up: hold the phone about '+Math.round((cam.fd||cam.fdMin)*100)+' cm from the label (the distance next to the slider). Still blurry? Move the phone a little or move the slider until the bars look sharp. Hold steady until you hear the chime; each barcode is recorded once.';
-  return 'Point the camera at the barcode &mdash; any angle is fine. '+
-    (cam.canClose?'Scanning up close? Tap <strong>Close-up</strong>. ':'If it looks blurry, move the phone back a little and zoom in. ')+
-    (cam.canPoint?'Tap the picture to focus. ':'')+'Hold steady until you hear the chime; each barcode is recorded once.';
-}
-function scCamToolsRefresh(cam){
-  const z=document.getElementById('scCamZoom');if(z)z.innerHTML=scCamZoomBtns(cam);
-  const f=document.getElementById('scCamFocus');if(f)f.innerHTML=scCamFocusHtml(cam);
-  const h=document.getElementById('scCamHint');if(h)h.innerHTML=scCamHint(cam);
-  scCamInfo(cam);
-}
-/* Camera details for troubleshooting (shown folded under the camera). */
-function scCamInfo(cam){
-  const el=document.getElementById('scCamInfo');if(!el||!cam||!cam.track)return;
-  let st={};try{st=cam.track.getSettings()||{}}catch(e){}
-  const c=cam.caps||{},r=x=>x&&typeof x==='object'?(x.min!=null?(+x.min).toFixed(2)+'&ndash;'+(+x.max).toFixed(2):JSON.stringify(x)):String(x==null?'-':x);
-  el.innerHTML='Lens: '+esc(cam.track.label||'-')+'<br>Picture: '+(st.width||'?')+'&times;'+(st.height||'?')+
-    '<br>Focus: '+esc(String(st.focusMode||(cam.close?'manual':'-')))+(st.focusDistance!=null?' @ '+(+st.focusDistance).toFixed(2)+' m':'')+
-    ' &middot; modes '+esc((c.focusMode||[]).join(', ')||'-')+' &middot; distance '+r(c.focusDistance)+
-    '<br>Zoom: '+(st.zoom!=null?(+st.zoom).toFixed(1):'-')+' (range '+r(c.zoom)+') &middot; Reader: '+(cam.native?'phone + ':'')+(cam.zx?'ZXing':'loading')+
-    '<br>Back cameras: '+(scCamBacks||[]).map(b=>esc(b.label||'?')).join(' | ');
-}
-const scZoomTxt=v=>(Math.round(v*10)/10)+'&times;';
-function scCamZoomBtns(cam){
-  const z=cam.zoom||1;
-  return '<button type="button" class="sc-zoom sc-zstep" title="Zoom out" aria-label="Zoom out" onclick="scCamZoomStep(-1)"'+(z<=cam.zmin?' disabled':'')+'><i class="fas fa-minus"></i></button>'+
-    cam.zooms.map(v=>'<button type="button" class="sc-zoom'+(Math.abs(z-v)<0.05?' on':'')+'" onclick="scCamZoom('+v+')">'+scZoomTxt(v)+'</button>').join('')+
-    '<button type="button" class="sc-zoom sc-zstep" title="Zoom in" aria-label="Zoom in" onclick="scCamZoomStep(1)"'+(z>=cam.zmax?' disabled':'')+'><i class="fas fa-plus"></i></button>'+
-    '<div class="sc-zoomnow">Zoom '+scZoomTxt(z)+'</div>';
-}
-async function scCamZoom(v){
-  const cam=scanCam;if(!cam||!cam.zooms.length)return;
-  v=Math.round(Math.min(cam.zmax,Math.max(cam.zmin,v))*10)/10;
-  if(await scCamSet(cam,{zoom:v})){cam.zoom=v;try{localStorage.setItem(SC_ZOOM_KEY,String(v))}catch(e){}}
-  scCamToolsRefresh(cam);
-  scCamRefocus(cam);
-}
-/* - / + : half a step at a time (0.5x), down to the widest lens / up to the most zoom. */
-function scCamZoomStep(d){
-  const cam=scanCam;if(!cam||!cam.zooms.length)return;
-  const z=cam.zoom||1;
-  let v=d<0?Math.ceil(z*2-0.001)/2-0.5:Math.floor(z*2+0.001)/2+0.5;
-  if(d<0&&z>1&&v<1)v=1;                       // stop at 1x before the wide lens
-  if(d<0&&z<=1)v=cam.zmin;                    // from 1x: the wide lens (if any)
-  scCamZoom(v);
-}
-/* Focus again (at the tapped point when the phone allows it), then go back to continuous focus. */
-async function scCamRefocus(cam,x,y){
-  if(!cam||!cam.on||cam.close)return;
-  cam.lastFocus=Date.now();
-  const c={};
-  if(cam.caps&&cam.caps.pointsOfInterest&&x!=null)c.pointsOfInterest=[{x,y}];
-  if(cam.canRefocus)c.focusMode='single-shot';
-  if(!Object.keys(c).length)return;
-  if(!await scCamSet(cam,c)&&c.pointsOfInterest){delete c.pointsOfInterest;if(c.focusMode)await scCamSet(cam,c)}
-  if(cam.canRefocus)setTimeout(()=>{if(cam.on)scCamSet(cam,{focusMode:'continuous'})},1500);
-}
-function scCamTap(ev){
-  const cam=scanCam,wrap=ev.currentTarget;if(!cam||!wrap)return;
-  const r=wrap.getBoundingClientRect(),x=(ev.clientX-r.left)/r.width,y=(ev.clientY-r.top)/r.height;
-  const ring=document.createElement('span');ring.className='sc-focus';ring.style.left=(x*100)+'%';ring.style.top=(y*100)+'%';
-  wrap.appendChild(ring);setTimeout(()=>ring.remove(),900);
-  scCamRefocus(cam,Math.min(1,Math.max(0,x)),Math.min(1,Math.max(0,y)));
+/* The driver picked another back camera: remember it and reopen the camera with it. */
+async function scCamPick(id){
+  if(!id||id===scCamId)return;
+  try{localStorage.setItem(SC_PICK_KEY,id);localStorage.setItem(SC_CAM_KEY,id)}catch(e){}
+  await scCamStart();
 }
 async function scCamTorch(btn){
   const cam=scanCam;if(!cam||!cam.track)return;
@@ -6273,7 +6171,8 @@ async function scCamStart(){
   const zxP=scZxStart();   // load the reader while the camera opens
   try{
     const hi={width:{ideal:1920},height:{ideal:1080}};
-    let saved='';try{saved=localStorage.getItem(SC_CAM_KEY)||''}catch(e){}
+    let saved='',pick='';try{saved=localStorage.getItem(SC_CAM_KEY)||'';pick=localStorage.getItem(SC_PICK_KEY)||''}catch(e){}
+    if(pick)saved=pick;
     // Back camera only. Some rugged scanner phones (e.g. Kaicom) refuse high resolutions:
     // simpler and simpler settings are tried before giving up.
     const tries=[];
@@ -6281,19 +6180,21 @@ async function scCamStart(){
     tries.push(Object.assign({facingMode:{exact:'environment'}},hi),{facingMode:{exact:'environment'}},
       Object.assign({facingMode:{ideal:'environment'}},hi),{facingMode:{ideal:'environment'}});
     let stream=await scCamOpen(tries);
-    // Now that the browser shows the camera names: move to the combined multi-lens back camera.
+    // Now that the browser shows the camera names: move to the best back camera (the combined
+    // multi-lens one on iPhones, the main lens on Android) - unless the driver picked this one.
     let backs=await scBackCameras();scCamBacks=backs;
     const curId=(stream.getVideoTracks()[0].getSettings()||{}).deviceId||'';
     const curLabel=stream.getVideoTracks()[0].label||'';
     if(scIsFront(curLabel)&&backs.length){scCamReleaseAll();stream=await scCamOpen([Object.assign({deviceId:{exact:backs[0].id}},hi),{deviceId:{exact:backs[0].id}}])}
-    else if(backs.length&&backs[0].id!==curId&&backs[0].r<scBackRank(curLabel)){
+    else if(backs.length&&!(pick&&curId===pick)&&backs[0].id!==curId&&backs[0].r<scBackRank(curLabel)){
       try{scCamReleaseAll();await new Promise(r=>setTimeout(r,250));stream=await scCamOpen([Object.assign({deviceId:{exact:backs[0].id}},hi),{deviceId:{exact:backs[0].id}}])}
       catch(e){stream=await scCamOpen(tries)}
     }
     const track=stream.getVideoTracks()[0];
     scCamId=(track.getSettings()||{}).deviceId||'';
     if(scCamId&&!scIsFront(track.label)){try{localStorage.setItem(SC_CAM_KEY,scCamId)}catch(e){}}
-    box.innerHTML='<div class="sc-cam" onclick="scCamTap(event)"><video playsinline muted autoplay></video><div class="sc-cam-box"><span class="sc-cam-line"></span></div></div>';
+    if(pick&&scCamId!==pick){try{localStorage.removeItem(SC_PICK_KEY)}catch(e){}}   // picked camera is gone
+    box.innerHTML='<div class="sc-cam"><video playsinline muted autoplay></video><div class="sc-cam-box"><span class="sc-cam-line"></span></div></div>';
     const v=box.querySelector('video');
     v.srcObject=stream;
     try{await v.play()}catch(e){}
@@ -6303,16 +6204,14 @@ async function scCamStart(){
     if(btn)btn.innerHTML='<i class="fas fa-stop"></i> Stop camera';
     scBagReady();
     if(tools){
-      tools.innerHTML=(cam.zooms.length?'<div class="sc-zooms" id="scCamZoom">'+scCamZoomBtns(cam)+'</div>':'')+
-        '<div id="scCamFocus">'+scCamFocusHtml(cam)+'</div>'+
-        '<div class="sc-hint" id="scCamHint" style="margin-top:8px">'+scCamHint(cam)+'</div>'+
+      tools.innerHTML=scCamPickHtml()+
+        '<div class="sc-hint" style="margin-top:8px">Point the camera at the barcode &mdash; any angle is fine. Hold steady until you hear the chime; each barcode is recorded once. '+
+        'Blurry? Move the phone a little further from the label, or pick another back camera from the list.</div>'+
         (cam.torch?'<button class="sc-btn sec" onclick="scCamTorch(this)"><i class="fas fa-lightbulb"></i> Light on</button>':'')+
-        '<div class="sc-hint" style="margin-top:6px;color:#FCD34D"><i class="fas fa-barcode"></i> Scanner device (e.g. Kaicom)? Its scan key cannot read while this camera is on - tap <strong>Stop camera</strong> first, then use the scan key.</div>'+
-        '<details class="sc-info"><summary>Camera details</summary><div id="scCamInfo"></div></details>';
-      scCamInfo(cam);
+        '<div class="sc-hint" style="margin-top:6px;color:#FCD34D"><i class="fas fa-barcode"></i> Scanner device (e.g. Kaicom)? Its scan key cannot read while this camera is on - tap <strong>Stop camera</strong> first, then use the scan key.</div>';
     }
     scCamLoop(cam);
-    zxP.then(mode=>{if(scanCam===cam){cam.zx=!!mode;scCamInfo(cam)}});
+    zxP.then(mode=>{if(scanCam===cam)cam.zx=!!mode});
   }catch(e){
     scanCam=null;scCamReleaseAll();
     if(btn)btn.innerHTML='<i class="fas fa-camera"></i> Scan with camera';
