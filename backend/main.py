@@ -10679,6 +10679,21 @@ def guide_image(name: str):
     media = {"jpg": "image/jpeg", "png": "image/png", "webp": "image/webp"}[name.rsplit(".", 1)[1]]
     return FileResponse(path, media_type=media, headers={"Cache-Control": "no-cache"})
 
+VENDOR_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "vendor")
+# Third-party files served by the app itself (versioned names, so they can be cached for good).
+# ZXing-C++ (zxing-wasm 3.1.6, MIT): the barcode reader the Scanning App's camera uses.
+VENDOR_FILES = {"zxing-reader-3.1.6.js": "text/javascript; charset=utf-8",
+                "zxing_reader-3.1.6.wasm": "application/wasm"}
+
+@app.get("/vendor/{name}", include_in_schema=False)
+def vendor_file(name: str):
+    media = VENDOR_FILES.get(name or "")
+    path = os.path.join(VENDOR_DIR, name) if media else ""
+    if not media or not os.path.isfile(path):
+        raise HTTPException(404, "Not found")
+    return FileResponse(path, media_type=media, headers={"Cache-Control": "public, max-age=31536000, immutable",
+                                                         "X-Content-Type-Options": "nosniff"})
+
 INDEX_HTML_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "index.html")
 
 def _app_build():

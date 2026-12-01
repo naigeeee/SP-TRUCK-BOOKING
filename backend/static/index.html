@@ -9,7 +9,6 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 <style>
 :root{--pri:#2563EB;--pri-l:#3B82F6;--pri-d:#1D4ED8;--ok:#10B981;--warn:#F59E0B;--err:#EF4444;--info:#8B5CF6;--bg:#F1F5F9;--card:#FFF;--txt:#1E293B;--muted:#64748B;--bdr:#E2E8F0;--side:#0F172A;--side-t:#CBD5E1;--sh:0 1px 3px rgba(0,0,0,.1);--sh2:0 4px 15px rgba(0,0,0,.1)}
 *{box-sizing:border-box;margin:0;padding:0}
@@ -283,7 +282,8 @@ body.scan-mode .layout{display:none}
 .sc-warn{background:#451A0A;border:1px solid #78350F;color:#FCD34D;padding:10px 12px;border-radius:10px;font-size:13px;margin-bottom:12px}
 #qrReader{width:100%;border-radius:10px;overflow:hidden;background:#000;margin-top:10px}
 #qrReader:empty{display:none}
-#qrReader video{width:100%!important;height:auto!important;object-fit:contain!important;transform:none}
+#qrReader video{width:100%!important;height:auto!important;object-fit:contain!important;transform:none;display:block}
+.sc-cam{position:relative}.sc-cam-box{position:absolute;left:6%;right:6%;top:18%;bottom:18%;border:2px solid rgba(16,185,129,.9);border-radius:10px;box-shadow:0 0 0 9999px rgba(0,0,0,.18);pointer-events:none;overflow:hidden}.sc-cam-line{position:absolute;left:0;right:0;height:2px;background:rgba(239,68,68,.85);top:50%;animation:scLine 1.6s ease-in-out infinite alternate}@keyframes scLine{from{top:12%}to{top:88%}}
 .sc-lock{color:#64748B!important;margin-top:4px}
 .ml-scan-link{font-size:11.5px;color:var(--pri);white-space:nowrap;text-decoration:none;font-weight:600}
 .ml-scan-link:hover{text-decoration:underline}
@@ -813,7 +813,7 @@ body.scan-mode .layout{display:none}
 <div class="card-h"><h3><i class="fas fa-barcode"></i> 3. Step 2 &ndash; Pickup scan (load the bags)</h3><a href="javascript:void(0)" onclick="return guideJump(this,'top')" style="font-size:12px;color:var(--muted);text-decoration:none"><i class="fas fa-arrow-up"></i> Top</a></div>
 <div class="card-b">
 <ol class="guide-steps"><li>Tap <strong>Open pickup scan</strong>. Scan each bag with <strong>Scan with camera</strong>, or type the bag ID and tap <strong>Record bag</strong>. On a scanner device (e.g. Kaicom), just press the device's <strong>scan key</strong>. The scan key and <strong>Scan with camera</strong> cannot be used at the same time: tap <strong>Stop camera</strong> first (if you press the scan key while the camera is on, the app turns the camera off &mdash; press the scan key again).</li><li><span style="color:#16A34A"><strong>Green + chime</strong></span> = bag accepted. <span style="color:#DC2626"><strong>Red + siren</strong></span> = not accepted (at pickup: not on the manifest; at unloading: not loaded for this drop). <span style="color:#D97706"><strong>Amber + siren</strong></span> = already scanned (not recorded twice).</li><li>To clear a bag ID you typed or scanned, tap the <strong><i class="fas fa-xmark"></i></strong> at the right of the bag ID box &mdash; the whole ID is removed in one tap.</li><li>A bag <strong>not on the manifest</strong>: the app asks <em>Record as override?</em> &mdash; tap <strong>Yes, record as override</strong> (or <strong>No, do not record</strong>). Each override bag needs the office&rsquo;s approval.</li><li><strong>Pickup remarks</strong> (optional): type anything about the pickup (e.g. damaged bags, waiting time, who handed over the bags) in the <strong>Pickup remarks</strong> box and tap <strong>Save remarks</strong>. They are also saved when you tap <strong>End pickup scan</strong>, go on every request of the trip, and can be changed until the pickup scan is ended.</li><li><strong>Photos on the scan page</strong> (optional, pickup and unloading): under <strong>Photos</strong>, tap <strong>Take photo</strong> as many times as you need and/or <strong>From gallery</strong> to pick several, then tap <strong>Upload all</strong> to send them in one go. Each photo gets the location stamp and is saved on every request of the trip (pickup) or of the drop / stop (unloading), named <em>Pickup scan - &hellip;</em> or <em>Unloading scan - &hellip;</em>. They count towards the <strong>25&nbsp;MB per request</strong> limit (no limit on the number of files).</li><li>When every bag is loaded, tap <strong>End pickup scan</strong>, check the summary and tap <strong>Confirm</strong> (or <strong>Resume scanning</strong> if bags are missing). Manifest IDs that were never scanned show as <strong>(Discrepancy)</strong>. Only you &mdash; signed in as the trip&rsquo;s driver &mdash; see this button; a helper phone can record bags but cannot end the scan.</li><li><strong>No manifest and no bags scanned</strong> for a request? The summary asks for its <strong>Bag count</strong> &mdash; type how many bags / cartons were loaded before you tap Confirm. That request&rsquo;s Start Loading time is recorded when you confirm the count (End Loading is still recorded when you tap End loading). If the request has a manifest, or any bag was scanned for it, the count comes from the scans and cannot be typed.</li><li><strong>Ending the pickup scan with override bags</strong>: the summary shows how many there are and sends them to the office for approval automatically. Wait in the popup &mdash; <strong>Confirm</strong> stays greyed out until the office <strong>approves</strong> or <strong>rejects</strong> them (it updates by itself). If they are rejected, take those bags off the truck; they are not accepted at unloading. Scanned more override bags after a decision? They are sent again.</li></ol>
-<div class="guide-tip"><i class="fas fa-lightbulb"></i> The camera reads each barcode once &mdash; hold the bag steady until you hear the chime. Another phone can help scan: it opens the <strong>Scan link</strong> QR code shown under the scan screen (it can record bags, but only you can end the scan).</div>
+<div class="guide-tip"><i class="fas fa-lightbulb"></i> The camera uses the phone&rsquo;s main back camera (never the front camera) and reads barcodes at any angle &mdash; no need to turn the bag. Each barcode is read once; hold the bag steady until you hear the chime. In a dark truck, tap <strong>Light</strong> (shown when the phone has a torch). Another phone can help scan: it opens the <strong>Scan link</strong> QR code shown under the scan screen (it can record bags, but only you can end the scan).</div>
 <div class="g-shots"><figure class="g-shot"><a href="/guide/d03-pickup.jpg?v=20261201" target="_blank" rel="noopener" title="Open full size"><img src="/guide/d03-pickup.jpg?v=20261201" alt="A bag accepted (left). A bag not on the manifest asks you to confirm before it is recorded as an override bag (right)." loading="lazy"></a><figcaption><i class="fas fa-image"></i> A bag accepted (left). A bag not on the manifest asks you to confirm before it is recorded as an <strong>override bag</strong> (right).</figcaption></figure><figure class="g-shot"><a href="/guide/d03b-pickup-photos.jpg?v=20261201" target="_blank" rel="noopener" title="Open full size"><img src="/guide/d03b-pickup-photos.jpg?v=20261201" alt="Take several photos, then Upload all (left). Type Pickup remarks and tap Save remarks (right)." loading="lazy"></a><figcaption><i class="fas fa-image"></i> Take several photos, then <strong>Upload all</strong> (left). Type <strong>Pickup remarks</strong> and tap Save remarks (right).</figcaption></figure><figure class="g-shot"><a href="/guide/d04-end-pickup.jpg?v=20261201" target="_blank" rel="noopener" title="Open full size"><img src="/guide/d04-end-pickup.jpg?v=20261201" alt="Override bags wait for the office: Confirm is greyed out (left) until they approve or reject; once approved, tap Confirm (right)." loading="lazy"></a><figcaption><i class="fas fa-image"></i> Override bags wait for the office: <strong>Confirm</strong> is greyed out (left) until they approve or reject. Once approved, tap Confirm (right).</figcaption></figure></div>
 </div></div>
 <div class="card" style="margin-bottom:16px;scroll-margin-top:90px" data-gid="gd-depart">
@@ -837,7 +837,7 @@ body.scan-mode .layout{display:none}
 <div class="card" style="margin-bottom:16px;scroll-margin-top:90px" data-gid="gd-help">
 <div class="card-h"><h3><i class="fas fa-life-ring"></i> 7. Problems and fixes</h3><a href="javascript:void(0)" onclick="return guideJump(this,'top')" style="font-size:12px;color:var(--muted);text-decoration:none"><i class="fas fa-arrow-up"></i> Top</a></div>
 <div class="card-b">
-<ol class="guide-steps"><li><strong>Cannot sign in</strong> &mdash; check the username and password with your vendor; the account may have been switched off.</li><li><strong>No trip in My trips</strong> &mdash; your vendor has not assigned you yet.</li><li><strong>A step is locked</strong> &mdash; finish the step shown in the lock message first.</li><li><strong>No End pickup scan / End Unloading Scan button</strong> &mdash; you are not signed in as this trip&rsquo;s driver (for example on a helper phone opened from the QR code). End the scan on the phone signed in with the trip&rsquo;s account.</li><li><strong>Camera does not open</strong> &mdash; allow camera access for this site in your phone browser and close any other app using the camera (such as the device's own scanner app), then try again. On a scanner device (e.g. Kaicom), you can skip the camera and just press the scan key. You can always type the bag ID.</li><li><strong>Scan key does nothing</strong> &mdash; make sure the camera is stopped (the button shows <strong>Scan with camera</strong>). If it still does not read, close the browser tab, reopen the app link and try again.</li><li><strong>Red or amber + siren on a bag</strong> &mdash; read the message: red at pickup = not on the manifest (confirm it as an override bag if it should go on the truck); red at unloading = the bag was not loaded for this drop (the message says which drop it belongs to); amber = already scanned (no action needed).</li><li><strong>&ldquo;Location not captured&rdquo;</strong> &mdash; turn on Location / GPS on the phone and allow <strong>Location</strong> for this site in the browser. The step is still recorded; only the location is missing.</li><li><strong>End Unloading Scan will not confirm</strong> &mdash; bags were scanned at pickup but none at unloading: type the <strong>Unloading bag count</strong> in the box marked <em>required</em>.</li><li><strong>A photo stays in the list after Upload all</strong> &mdash; the request would pass 25&nbsp;MB of files. Remove some photos (or ask the office to remove files) and try again.</li></ol>
+<ol class="guide-steps"><li><strong>Cannot sign in</strong> &mdash; check the username and password with your vendor; the account may have been switched off.</li><li><strong>No trip in My trips</strong> &mdash; your vendor has not assigned you yet.</li><li><strong>A step is locked</strong> &mdash; finish the step shown in the lock message first.</li><li><strong>No End pickup scan / End Unloading Scan button</strong> &mdash; you are not signed in as this trip&rsquo;s driver (for example on a helper phone opened from the QR code). End the scan on the phone signed in with the trip&rsquo;s account.</li><li><strong>Camera does not open</strong> &mdash; allow camera access for this site in your phone browser and close any other app using the camera (such as the device's own scanner app), then try again. On a scanner device (e.g. Kaicom), you can skip the camera and just press the scan key. You can always type the bag ID.</li><li><strong>Camera does not pick up a barcode</strong> &mdash; hold the phone about 15&ndash;30 cm from the label so the whole barcode is inside the box, keep it still for a second, and tap <strong>Light</strong> if it is dark. Wipe the camera lens. Crumpled or torn labels: type the bag ID instead.</li><li><strong>Scan key does nothing</strong> &mdash; make sure the camera is stopped (the button shows <strong>Scan with camera</strong>). If it still does not read, close the browser tab, reopen the app link and try again.</li><li><strong>Red or amber + siren on a bag</strong> &mdash; read the message: red at pickup = not on the manifest (confirm it as an override bag if it should go on the truck); red at unloading = the bag was not loaded for this drop (the message says which drop it belongs to); amber = already scanned (no action needed).</li><li><strong>&ldquo;Location not captured&rdquo;</strong> &mdash; turn on Location / GPS on the phone and allow <strong>Location</strong> for this site in the browser. The step is still recorded; only the location is missing.</li><li><strong>End Unloading Scan will not confirm</strong> &mdash; bags were scanned at pickup but none at unloading: type the <strong>Unloading bag count</strong> in the box marked <em>required</em>.</li><li><strong>A photo stays in the list after Upload all</strong> &mdash; the request would pass 25&nbsp;MB of files. Remove some photos (or ask the office to remove files) and try again.</li></ol>
 </div></div>
 </div>
 </section>
@@ -4605,17 +4605,6 @@ let scanTimer=null,scanDriver=null,scanCam=null,scanTrips=[],scanCur=null,scanSu
   md.getUserMedia=async function(c){const st=await orig(c);if(c&&c.video)window.__scStreams.add(st);return st};
   md.__scWrapped=true;
 })();
-function scCamReleaseAll(){
-  const set=window.__scStreams;
-  if(set){set.forEach(st=>{try{st.getTracks().forEach(t=>{try{t.stop()}catch(e){}})}catch(e){}});set.clear()}
-  document.querySelectorAll('#qrReader video').forEach(v=>{try{v.pause();v.srcObject=null}catch(e){}});
-}
-/* Stop the camera only (the scan screen keeps refreshing). Resolves once released. */
-function scCamRelease(){
-  const c=scanCam;scanCam=null;
-  if(!c){scCamReleaseAll();return Promise.resolve()}
-  return Promise.resolve().then(()=>c.stop()).catch(()=>{}).then(()=>{try{c.clear()}catch(e){}scCamReleaseAll()});
-}
 /* Camera off + buttons back to "Scan with camera"; note = optional message under it. */
 function scCamOff(note){
   const box=document.getElementById('qrReader'),tools=document.getElementById('scCamTools'),btn=document.getElementById('scCamBtn');
@@ -5953,148 +5942,246 @@ async function scEnd(kind,key){
   }
 }
 
-/* ---- camera: main back lens at 1x zoom, and one record per barcode ---- */
-const SC_CAM_KEY='scan_cam_id2';
-let scCams=[],scCamId='',scCamLast='',scCamLastAt=0,scCamHold=false;
-function scCamRank(c,i){
-  const l=String(c.label||'').toLowerCase();
-  let s=i;
-  if(/front|user|selfie|facing front/.test(l))s+=1000;
-  if(/ultra|tele|depth|macro|infrared|ir camera|zoom/.test(l))s+=100;
-  if(/dual|triple/.test(l))s+=20;
-  if(/back|rear|environment|facing back/.test(l))s-=50;
-  return s;
+/* ---- camera scanning ----------------------------------------------------------------
+   One back camera only (the phone's combined multi-lens camera where it has one; never the
+   front camera). Each frame is read by the phone's own barcode detector when it has one,
+   and by ZXing-C++ (WebAssembly, served by this app) in a background worker. Labels can be
+   at any angle: ZXing is given the frame turned in 10-degree steps (each pass also tries a
+   quarter turn), so a long, thin, tilted carton barcode is still read. */
+const SC_CAM_KEY='scan_cam_back1';
+const SC_ZX_JS='/vendor/zxing-reader-3.1.6.js',SC_ZX_WASM='/vendor/zxing_reader-3.1.6.wasm';
+const SC_FORMATS=['Code128','Code39','Code93','EAN13','EAN8','UPCA','UPCE','ITF','Codabar','QRCode','DataMatrix','PDF417'];
+const SC_NATIVE_FORMATS=['code_128','code_39','code_93','ean_13','ean_8','upc_a','upc_e','itf','codabar','qr_code','data_matrix','pdf417'];
+// Each ZXing pass: turn the picture by a (degrees; a quarter turn is tried too) and enlarge by s.
+const SC_PASSES=[0,10,20,30,40,50,60,70,80].map(a=>({a,s:1})).concat([0,20,40,60,80,10,30,50,70].map(a=>({a,s:2})));
+let scCamLast='',scCamLastAt=0,scCamHold=false,scCamId='';
+let scZxWorker=null,scZxReady=null,scNative=undefined;
+function scIsFront(label){return /front|user|selfie|facing front/i.test(String(label||''))}
+/* The back camera to use: the combined multi-lens camera when the phone lists one (iPhone
+   "Back Triple Camera" / "Back Dual Wide Camera" switch lenses by themselves, incl. macro for
+   close labels); else the main back camera. Single extra lenses are never picked. */
+function scBackRank(label){
+  const l=String(label||'').toLowerCase();
+  if(scIsFront(l))return 999;
+  if(/triple/.test(l))return 0;
+  if(/dual wide/.test(l))return 1;
+  if(/dual/.test(l))return 2;
+  if(/ultra|tele|depth|macro|infrared|\bir\b|zoom/.test(l))return 50;
+  if(/camera2 0|back camera|rear camera|facing back|back|rear|environment/.test(l))return 10;
+  return 30;
 }
-async function scCamList(){
+async function scBackCameras(){
   try{
-    const cams=await Html5Qrcode.getCameras();
-    scCams=(cams||[]).map((c,i)=>({id:c.id,label:c.label||('Camera '+(i+1)),r:scCamRank(c,i)})).sort((a,b)=>a.r-b.r);
-    scCams=scCams.filter(c=>c.r<1000).concat(scCams.filter(c=>c.r>=1000));
-  }catch(e){scCams=[]}
-  return scCams;
+    const all=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');
+    return all.filter(d=>!scIsFront(d.label)).map((d,i)=>({id:d.deviceId,label:d.label||('Camera '+(i+1)),r:scBackRank(d.label)+i/100})).sort((a,b)=>a.r-b.r);
+  }catch(e){return []}
 }
-/* Ask for the phone camera's normal photo view: the full 4:3 sensor picture at a
-   high resolution. A small default stream (640x480) is cropped from the middle of
-   the sensor on many phones, which is what made the view look zoomed in. */
-function scCamConstraints(id){
-  const c={width:{ideal:1920},height:{ideal:1440},aspectRatio:{ideal:4/3},advanced:[{zoom:1}]};
-  if(id)c.deviceId={exact:id};else c.facingMode={ideal:'environment'};
-  return c;
+function scCamVideo(){return document.querySelector('#qrReader video')}
+function scCamReleaseAll(){
+  const set=window.__scStreams;
+  if(set){set.forEach(st=>{try{st.getTracks().forEach(t=>{try{t.stop()}catch(e){}})}catch(e){}});set.clear()}
+  document.querySelectorAll('#qrReader video').forEach(v=>{try{v.pause();v.srcObject=null}catch(e){}});
 }
-async function scCamZoom1(){
-  // Undo any default zoom: set 1x (or the lowest zoom the lens allows).
+/* Stop the camera only (the scan screen keeps refreshing). Resolves once released. */
+function scCamRelease(){
+  const c=scanCam;scanCam=null;
+  if(c){c.on=false;if(c.raf)cancelAnimationFrame(c.raf);if(c.timer)clearTimeout(c.timer)}
+  scCamReleaseAll();
+  return Promise.resolve();
+}
+/* ZXing in a background worker (falls back to this page if workers are not available). */
+function scZxStart(){
+  if(scZxReady)return scZxReady;
+  const js=location.origin+SC_ZX_JS,wasm=location.origin+SC_ZX_WASM;
+  scZxReady=new Promise(resolve=>{
+    try{
+      const src="let zx=null;self.onmessage=async e=>{const m=e.data;"+
+        "if(m.init){try{importScripts(m.js);zx=self.ZXingWASM;await zx.prepareZXingModule({overrides:{locateFile:(p,pre)=>p.endsWith('.wasm')?m.wasm:pre+p},fireImmediately:true});postMessage({ready:true})}catch(err){postMessage({ready:false,error:String(err)})}return}"+
+        "try{const r=await zx.readBarcodes({data:new Uint8ClampedArray(m.buf),width:m.w,height:m.h},{formats:m.formats,tryHarder:true,tryRotate:true,tryInvert:false,tryDownscale:false,maxNumberOfSymbols:1});"+
+        "postMessage({id:m.id,text:r.length?r[0].text:''})}catch(err){postMessage({id:m.id,text:'',error:String(err)})}};";
+      const w=new Worker(URL.createObjectURL(new Blob([src],{type:'text/javascript'})));
+      const t=setTimeout(()=>{resolve(scZxInline())},15000);
+      w.onmessage=e=>{if(e.data&&'ready' in e.data){clearTimeout(t);if(e.data.ready){scZxWorker=w;resolve('worker')}else{try{w.terminate()}catch(x){}resolve(scZxInline())}}};
+      w.onerror=()=>{clearTimeout(t);try{w.terminate()}catch(x){}resolve(scZxInline())};
+      w.postMessage({init:true,js,wasm});
+    }catch(e){resolve(scZxInline())}
+  });
+  return scZxReady;
+}
+async function scZxInline(){
   try{
-    const caps=scanCam&&scanCam.getRunningTrackCapabilities?scanCam.getRunningTrackCapabilities():null;
-    if(caps&&caps.zoom){
-      const z=Math.min(Math.max(1,caps.zoom.min||1),caps.zoom.max||1);
-      await scanCam.applyVideoConstraints({advanced:[{zoom:z}]});
+    if(!window.ZXingWASM)await new Promise((ok,no)=>{const s=document.createElement('script');s.src=SC_ZX_JS;s.onload=ok;s.onerror=no;document.head.appendChild(s)});
+    await ZXingWASM.prepareZXingModule({overrides:{locateFile:(p,pre)=>p.endsWith('.wasm')?location.origin+SC_ZX_WASM:pre+p},fireImmediately:true});
+    return 'inline';
+  }catch(e){return ''}
+}
+let scZxSeq=0;
+function scZxRead(img){
+  if(scZxWorker){
+    return new Promise(resolve=>{
+      const id=++scZxSeq;
+      const on=e=>{if(e.data&&e.data.id===id){scZxWorker.removeEventListener('message',on);resolve(e.data.text||'')}};
+      scZxWorker.addEventListener('message',on);
+      scZxWorker.postMessage({id,buf:img.data.buffer,w:img.width,h:img.height,formats:SC_FORMATS},[img.data.buffer]);
+    });
+  }
+  if(window.ZXingWASM)return ZXingWASM.readBarcodes(img,{formats:SC_FORMATS,tryHarder:true,tryRotate:true,tryInvert:false,tryDownscale:false,maxNumberOfSymbols:1}).then(r=>r.length?r[0].text:'').catch(()=>'');
+  return Promise.resolve('');
+}
+async function scNativeDetector(){
+  if(scNative!==undefined)return scNative;
+  scNative=null;
+  try{
+    if('BarcodeDetector' in window){
+      const sup=await BarcodeDetector.getSupportedFormats();
+      const f=SC_NATIVE_FORMATS.filter(x=>sup.includes(x));
+      if(f.includes('code_128'))scNative=new BarcodeDetector({formats:f});
     }
+  }catch(e){scNative=null}
+  return scNative;
+}
+/* One ZXing pass: the middle of the frame, turned by p.a degrees and enlarged by p.s. */
+function scPassImage(v,p,cv){
+  const vw=v.videoWidth,vh=v.videoHeight;if(!vw||!vh)return null;
+  // s=1: most of the frame, at most 1600 px long; s=2: the middle part, enlarged (small / far labels).
+  const fx=p.s>1?0.62:0.94,fy=p.s>1?0.62:0.86;
+  const cw=Math.round(vw*fx),ch=Math.round(vh*fy),sx=Math.round((vw-cw)/2),sy=Math.round((vh-ch)/2);
+  let k=p.s>1?2:1;const lim=p.s>1?1800:1600;
+  if(Math.max(cw,ch)*k>lim)k=lim/Math.max(cw,ch);
+  const w=cw*k,h=ch*k,rad=p.a*Math.PI/180,c=Math.abs(Math.cos(rad)),s=Math.abs(Math.sin(rad));
+  const W=Math.ceil(w*c+h*s),H=Math.ceil(w*s+h*c);
+  cv.width=W;cv.height=H;
+  const g=cv.getContext('2d',{willReadFrequently:true});
+  g.fillStyle='#fff';g.fillRect(0,0,W,H);
+  g.imageSmoothingEnabled=true;g.imageSmoothingQuality='high';
+  g.save();g.translate(W/2,H/2);g.rotate(-rad);g.drawImage(v,sx,sy,cw,ch,-w/2,-h/2,w,h);g.restore();
+  return g.getImageData(0,0,W,H);
+}
+async function scCamLoop(cam){
+  const cv=document.createElement('canvas');
+  let pass=0,busyZx=false,busyNat=false;
+  const tick=()=>{
+    if(!cam.on||scanCam!==cam)return;
+    const v=cam.video;
+    if(!scCamHold&&v&&v.readyState>=2&&!document.hidden){
+      if(cam.native&&!busyNat){
+        busyNat=true;
+        cam.native.detect(v).then(r=>{if(r&&r.length&&cam.on)scCamOnRead(r[0].rawValue)}).catch(()=>{}).finally(()=>{busyNat=false});
+      }
+      if(cam.zx&&!busyZx){
+        const p=SC_PASSES[pass%SC_PASSES.length];pass++;
+        let img=null;try{img=scPassImage(v,p,cv)}catch(e){img=null}
+        if(img){busyZx=true;scZxRead(img).then(t=>{if(t&&cam.on)scCamOnRead(t)}).finally(()=>{busyZx=false})}
+      }
+    }
+    cam.timer=setTimeout(()=>{cam.raf=requestAnimationFrame(tick)},40);
+  };
+  tick();
+}
+/* Undo any default zoom (1x) and ask for continuous focus where the camera allows it. */
+async function scCamTune(cam){
+  try{
+    const t=cam.track,caps=t.getCapabilities?t.getCapabilities():{},adv={};
+    if(caps.zoom)adv.zoom=Math.min(Math.max(1,caps.zoom.min||1),caps.zoom.max||1);
+    if(caps.focusMode&&caps.focusMode.includes('continuous'))adv.focusMode='continuous';
+    if(Object.keys(adv).length)await t.applyConstraints({advanced:[adv]});
+    cam.torch=!!caps.torch;
   }catch(e){}
 }
+async function scCamTorch(btn){
+  const cam=scanCam;if(!cam||!cam.track)return;
+  cam.light=!cam.light;
+  try{await cam.track.applyConstraints({advanced:[{torch:cam.light}]})}catch(e){cam.light=false}
+  if(btn)btn.innerHTML='<i class="fas fa-lightbulb"></i> '+(cam.light?'Light off':'Light on');
+}
 function scCamOnRead(txt){
-  txt=String(txt||'').trim();
+  txt=String(txt||'').replace(/[\u0000-\u001f]/g,'').trim();
   if(!txt||scCamHold||scSending)return;
   const now=Date.now();
   // The same barcode stays in view for many frames: record it once only.
   if(txt===scCamLast&&now-scCamLastAt<10000){scCamLastAt=now;return}
   scCamLast=txt;scCamLastAt=now;scCamHold=true;
-  try{scanCam.pause(true)}catch(e){}
   const el=document.getElementById('scBag');if(el)el.value=txt;
   scBagSync();
-  Promise.resolve(scSend(scanKind,encodeURIComponent(scanKeyCur),txt)).finally(()=>{
-    setTimeout(()=>{
-      scCamHold=false;
-      try{if(scanCam&&scanCam.getState&&scanCam.getState()===3)scanCam.resume()}catch(e){}
-    },1200);
-  });
+  Promise.resolve(scSend(scanKind,encodeURIComponent(scanKeyCur),txt)).finally(()=>{setTimeout(()=>{scCamHold=false},1200)});
 }
 async function scCam(){
   const box=document.getElementById('qrReader');
-  const tools=document.getElementById('scCamTools');
-  const btn=document.getElementById('scCamBtn');
   if(!box)return;
   if(scanCam){await scCamOff();return}
-  if(!window.Html5Qrcode){box.innerHTML='<div class="sc-err">Camera scanning is not available on this device - type the bag ID instead.</div>';return}
+  if(!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)){box.innerHTML='<div class="sc-err">Camera scanning is not available on this device - type the bag ID instead.</div>';return}
   scCamLast='';scCamLastAt=0;scCamHold=false;
   await scCamStart();
 }
-async function scCamStart(wantId){
+async function scCamOpen(tries){
+  let lastErr=null;
+  for(let n=0;n<tries.length;n++){
+    if(n){scCamReleaseAll();await new Promise(r=>setTimeout(r,300))}  // let the lens be released
+    try{return await navigator.mediaDevices.getUserMedia({audio:false,video:tries[n]})}
+    catch(err){lastErr=err;if(/NotAllowed|Permission|Security/i.test(String(err&&(err.name||err.message)||err)))break}
+  }
+  throw lastErr||new Error('No camera found');
+}
+async function scCamStart(){
   const box=document.getElementById('qrReader');
   const tools=document.getElementById('scCamTools');
   const btn=document.getElementById('scCamBtn');
   if(!box)return;
   if(scanCam)await scCamRelease();
   box.innerHTML='';
+  const zxP=scZxStart();   // load the reader while the camera opens
   try{
-    // Listing the cameras opens one briefly; give the device a moment to release it.
-    if(!scCams.length){await scCamList();await new Promise(r=>setTimeout(r,250))}
+    const hi={width:{ideal:1920},height:{ideal:1080}};
     let saved='';try{saved=localStorage.getItem(SC_CAM_KEY)||''}catch(e){}
-    let pick=wantId||(scCams.find(c=>c.id===saved)||{}).id||(scCams[0]||{}).id||'';
-    const F=window.Html5QrcodeSupportedFormats;
-    const formats=F?[F.CODE_128,F.CODE_39,F.CODE_93,F.EAN_13,F.EAN_8,F.UPC_A,F.UPC_E,F.ITF,F.CODABAR,F.QR_CODE,F.DATA_MATRIX,F.PDF_417].filter(x=>x!==undefined):undefined;
-    const mk=()=>new Html5Qrcode('qrReader',{verbose:false,formatsToSupport:formats,experimentalFeatures:{useBarCodeDetectorIfSupported:true}});
-    const qrbox=(w,h)=>{const bw=Math.floor(w*0.86);return {width:bw,height:Math.max(80,Math.floor(Math.min(h*0.55,bw*0.6)))}};
-    // Some devices (e.g. rugged scanner phones such as Kaicom) refuse the high-resolution
-    // request with "NotReadableError: Could not start video source". Try simpler and
-    // simpler settings, then every other camera, before giving up.
+    // Back camera only. Some rugged scanner phones (e.g. Kaicom) refuse high resolutions:
+    // simpler and simpler settings are tried before giving up.
     const tries=[];
-    if(pick){tries.push({id:pick,src:{deviceId:{exact:pick}},vc:scCamConstraints(pick)});tries.push({id:pick,src:{deviceId:{exact:pick}},vc:null})}
-    tries.push({id:'',src:{facingMode:'environment'},vc:scCamConstraints('')});
-    tries.push({id:'',src:{facingMode:'environment'},vc:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}}});
-    tries.push({id:'',src:{facingMode:'environment'},vc:null});
-    scCams.filter(c=>c.id!==pick).forEach(c=>tries.push({id:c.id,src:{deviceId:{exact:c.id}},vc:null}));
-    let lastErr=null,started=false;
-    for(let n=0;n<tries.length&&!started;n++){
-      const t=tries[n];
-      if(n){try{scanCam&&scanCam.clear()}catch(e){};scCamReleaseAll();await new Promise(r=>setTimeout(r,350))}  // let the lens be released
-      scanCam=mk();
-      const cfg={fps:10,disableFlip:true,qrbox};
-      if(t.vc)cfg.videoConstraints=t.vc;
-      try{
-        await scanCam.start(t.src,cfg,scCamOnRead,()=>{});
-        started=true;pick=t.id;
-      }catch(err){
-        lastErr=err;
-        if(/NotAllowed|Permission/i.test(String(err&&(err.name||err.message)||err)))break;  // blocked by the user: retrying will not help
-      }
+    if(saved)tries.push(Object.assign({deviceId:{exact:saved}},hi));
+    tries.push(Object.assign({facingMode:{exact:'environment'}},hi),{facingMode:{exact:'environment'}},
+      Object.assign({facingMode:{ideal:'environment'}},{width:{ideal:1280},height:{ideal:720}}),{facingMode:{ideal:'environment'}});
+    let stream=await scCamOpen(tries);
+    // Now that the browser shows the camera names: move to the combined multi-lens back camera.
+    let backs=await scBackCameras();
+    const curId=(stream.getVideoTracks()[0].getSettings()||{}).deviceId||'';
+    const curLabel=stream.getVideoTracks()[0].label||'';
+    if(scIsFront(curLabel)&&backs.length){scCamReleaseAll();stream=await scCamOpen([Object.assign({deviceId:{exact:backs[0].id}},hi),{deviceId:{exact:backs[0].id}}])}
+    else if(backs.length&&backs[0].id!==curId&&backs[0].r<scBackRank(curLabel)){
+      try{scCamReleaseAll();await new Promise(r=>setTimeout(r,250));stream=await scCamOpen([Object.assign({deviceId:{exact:backs[0].id}},hi),{deviceId:{exact:backs[0].id}}])}
+      catch(e){stream=await scCamOpen(tries)}
     }
-    if(!started){
-      if(pick){try{localStorage.removeItem(SC_CAM_KEY)}catch(e){}}
-      throw lastErr||new Error('No camera found');
-    }
-    scCamId=pick;
-    await scCamZoom1();
+    const track=stream.getVideoTracks()[0];
+    scCamId=(track.getSettings()||{}).deviceId||'';
+    if(scCamId&&!scIsFront(track.label)){try{localStorage.setItem(SC_CAM_KEY,scCamId)}catch(e){}}
+    box.innerHTML='<div class="sc-cam"><video playsinline muted autoplay></video><div class="sc-cam-box"><span class="sc-cam-line"></span></div></div>';
+    const v=box.querySelector('video');
+    v.srcObject=stream;
+    try{await v.play()}catch(e){}
+    const cam={on:true,stream,track,video:v,native:await scNativeDetector(),zx:false};
+    scanCam=cam;
+    await scCamTune(cam);
     if(btn)btn.innerHTML='<i class="fas fa-stop"></i> Stop camera';
     scBagReady();
     if(tools){
-      const others=scCams.filter(c=>!/front|user|selfie/i.test(c.label));
-      tools.innerHTML='<div class="sc-hint" style="margin-top:8px">Hold the label inside the box. Each barcode is recorded once - move to the next bag after the result shows.</div>'+
-        '<div class="sc-hint" style="margin-top:6px;color:#FCD34D"><i class="fas fa-barcode"></i> Scanner device (e.g. Kaicom)? Its scan key cannot read while this camera is on - tap <strong>Stop camera</strong> first, then use the scan key.</div>'+
-        (others.length>1?'<button class="sc-btn sec" onclick="scCamSwitch()"><i class="fas fa-sync-alt"></i> Switch camera'+(scCamId?' ('+esc((scCams.find(c=>c.id===scCamId)||{}).label||'')+')':'')+'</button>':'');
+      tools.innerHTML='<div class="sc-hint" style="margin-top:8px">Point the camera at the barcode &mdash; any angle is fine. Hold steady until you hear the chime; each barcode is recorded once.</div>'+
+        (cam.torch?'<button class="sc-btn sec" onclick="scCamTorch(this)"><i class="fas fa-lightbulb"></i> Light on</button>':'')+
+        '<div class="sc-hint" style="margin-top:6px;color:#FCD34D"><i class="fas fa-barcode"></i> Scanner device (e.g. Kaicom)? Its scan key cannot read while this camera is on - tap <strong>Stop camera</strong> first, then use the scan key.</div>';
     }
+    scCamLoop(cam);
+    zxP.then(mode=>{if(scanCam===cam)cam.zx=!!mode});
   }catch(e){
-    try{scanCam&&scanCam.clear()}catch(x){}
     scanCam=null;scCamReleaseAll();
     if(btn)btn.innerHTML='<i class="fas fa-camera"></i> Scan with camera';
     const raw=String(e&&(e.message||e.name)||e);
-    const blocked=/NotAllowed|Permission/i.test(raw);
+    const blocked=/NotAllowed|Permission|Security/i.test(raw);
     const busy=/NotReadable|Could not start video source|TrackStart/i.test(raw);
     box.innerHTML='<div class="sc-err"><strong>The camera could not be opened.</strong> '+
       (blocked?'Camera permission is blocked for this site - allow the camera in the browser settings, then tap Scan with camera again.'
         :busy?'Another app (often the device\'s own scanner app) may be using the camera. Close it and tap Scan with camera again.'
-        :'This device did not give the browser a camera.')+
+        :'This device did not give the browser a back camera.')+
       '<div style="margin-top:8px"><strong>Scanner device (e.g. Kaicom)?</strong> Use its built-in scan key instead - just press it now (tap Record bag if the bag is not recorded by itself).</div>'+
       '<div style="margin-top:6px;opacity:.75;font-size:12px">Details: '+esc(raw)+'</div></div>';
     const i=document.getElementById('scBag');if(i)i.focus();
   }
-}
-async function scCamSwitch(){
-  const list=scCams.filter(c=>!/front|user|selfie/i.test(c.label));
-  if(list.length<2)return;
-  const i=list.findIndex(c=>c.id===scCamId);
-  const next=list[(i+1)%list.length];
-  try{localStorage.setItem(SC_CAM_KEY,next.id)}catch(e){}
-  await scCamStart(next.id);
 }
 
 window.addEventListener('hashchange',scanRoute);
