@@ -9323,6 +9323,34 @@ def _chat_post(url, text, timeout=10):
     with _urlreq.urlopen(req, timeout=timeout) as r:
         return r.status
 
+# Alerts of the same trip are grouped in one Google Chat thread: the webhook is called with a
+# threadKey (the trip's base ID, e.g. 11E-00087 - the drops 11E-00087-A/-B share it). The first
+# alert starts the thread; later ones reply in it. Alerts with no trip yet use their request #.
+CHAT_THREAD_OPTION = "REPLY_MESSAGE_FALLBACK_TO_NEW_THREAD"
+
+def _chat_thread_key(trip, reqno=None):
+    t = str(trip or "").strip()
+    base = trip_base(t) if re.search(r"[A-Za-z0-9]", t) else None   # "-" = no trip yet
+    if base and not base.startswith("req-"):
+        key = "trip-" + base
+    elif reqno and str(reqno).strip():
+        key = "request-" + str(reqno).strip()
+    else:
+        return None
+    return re.sub(r"[^A-Za-z0-9_.\-]", "_", key)[:120]
+
+def _chat_thread_url(url, trip, reqno=None):
+    """The webhook URL with this alert's thread (any threadKey / messageReplyOption already
+    in the pasted URL is replaced). Unchanged when the alert has no trip or request."""
+    key = _chat_thread_key(trip, reqno)
+    if not key:
+        return url
+    from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
+    p = urlsplit(url)
+    q = [(k, v) for k, v in parse_qsl(p.query, keep_blank_values=True) if k not in ("threadKey", "messageReplyOption")]
+    q += [("threadKey", key), ("messageReplyOption", CHAT_THREAD_OPTION)]
+    return urlunsplit((p.scheme, p.netloc, p.path, urlencode(q), p.fragment))
+
 def _chat_split(text):
     """Messages of at most CHAT_TEXT_MAX characters, split between blocks (blank lines)."""
     if len(text) <= CHAT_TEXT_MAX:
@@ -9343,11 +9371,12 @@ def _chat_deliver(atype, text, trip, reqno, url):
     """Send one alert (in parts if it is long); returns (status, detail) and logs it."""
     status, detail = "sent", ""
     parts = _chat_split(text)
+    post_url = _chat_thread_url(url, trip, reqno)   # same trip -> same Google Chat thread
     for i, part in enumerate(parts):
         ok, last = False, ""
         for attempt in range(2):
             try:
-                code = _chat_post(url, part)
+                code = _chat_post(post_url, part)
                 ok, last = True, f"HTTP {code}"
                 break
             except _urlerr.HTTPError as e:
