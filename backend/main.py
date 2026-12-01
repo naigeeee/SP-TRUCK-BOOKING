@@ -5226,8 +5226,8 @@ async def upload_att(rid: int, request: Request, file: UploadFile = File(...)):
         VALUES (%s,%s,%s,%s,%s,%s,%s)""", (rid, fn, file.filename or "unknown", len(content), ctype, fp, user["email"]))
     return db_1("SELECT * FROM truck_request_attachments WHERE id=%s", (aid,))
 
-@app.get("/api/attachments/{aid}/download")
-def download_att(aid: int, request: Request):
+def _att_for_viewer(aid: int, request: Request):
+    """One attachment, if the caller may see it (vendors only their own requests' files)."""
     scope_vid, _ = vendor_scope(request)
     if LOCAL_MODE:
         att = next((a for a in _store["attachments"] if a["id"] == aid), None)
@@ -5240,7 +5240,126 @@ def download_att(aid: int, request: Request):
         req_row = next((r for r in _store["truck_requests"] if r["id"] == rid), None) if LOCAL_MODE \
             else db_1("SELECT vendor_id, assigned_truck_id FROM truck_requests WHERE id=%s", (rid,))
         if not req_row or not _owned_by_vendor(req_row, scope_vid): raise HTTPException(404, "Not found")
-    return _att_file_response(att)
+    return att
+
+@app.get("/api/attachments/{aid}/download")
+def download_att(aid: int, request: Request, inline: int = 0):
+    """inline=1 shows a photo / PDF in the browser (the Preview window); other files always download."""
+    att = _att_for_viewer(aid, request)
+    return _att_file_response(_att_with_type(att), inline=bool(inline))
+
+ATT_EXT_TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp",
+                 ".gif": "image/gif", ".heic": "image/heic", ".heif": "image/heif", ".pdf": "application/pdf"}
+
+def _att_with_type(att):
+    """Files uploaded without a proper type (e.g. 'application/octet-stream' from some phones)
+    get it from the file name's extension, so photos and PDFs can still be previewed."""
+    media = (att.get("file_type") or "").lower()
+    if media in INLINE_SAFE_TYPES:
+        return att
+    ext = os.path.splitext(str(att.get("original_filename") or att.get("filename") or ""))[1].lower()
+    if ext in ATT_EXT_TYPES and media in ("", "application/octet-stream", "binary/octet-stream", "application/x-download"):
+        return dict(att, file_type=ATT_EXT_TYPES[ext])
+    return att
+
+def _att_bytes(att) -> bytes:
+    path = att.get("storage_path", "")
+    try:
+        if _is_object_key(path):
+            return obj_storage.get_bytes(path)
+        with open(path, "rb") as f:
+            return f.read()
+    except Exception:
+        raise HTTPException(404, "File missing")
+
+ATT_PREVIEW_ROWS, ATT_PREVIEW_COLS, ATT_PREVIEW_SHEETS, ATT_PREVIEW_TEXT = 100, 30, 5, 20000
+ATT_PREVIEW_UNZIPPED_MAX = 150 * 1024 * 1024   # .xlsx / .docx: total unpacked size allowed for a preview
+
+def _pv_cell(v):
+    if v is None: return ""
+    if isinstance(v, datetime): return v.strftime("%Y-%m-%d %H:%M") if (v.hour or v.minute) else v.strftime("%Y-%m-%d")
+    if isinstance(v, date): return v.strftime("%Y-%m-%d")
+    if isinstance(v, float) and v.is_integer(): return str(int(v))
+    return str(v)[:200]
+
+def _pv_text(content: bytes) -> str:
+    for enc in ("utf-8-sig", "utf-16", "gb18030", "cp1252"):
+        try:
+            if enc == "utf-16" and content[:2] not in (b"\xff\xfe", b"\xfe\xff"): continue
+            return content.decode(enc)
+        except (UnicodeDecodeError, UnicodeError):
+            continue
+    return content.decode("utf-8", "replace")
+
+def _att_preview_data(att):
+    """What the Preview window shows for one attachment: photos / PDFs are shown by the browser
+    itself; spreadsheets, CSV, text and Word files are read here (first rows / first part only)."""
+    att = _att_with_type(att)
+    media = (att.get("file_type") or "").lower()
+    name = str(att.get("original_filename") or att.get("filename") or "file")
+    ext = os.path.splitext(name)[1].lower()
+    out = {"id": att.get("id"), "name": name, "size": att.get("file_size") or 0, "file_type": media}
+    if media.startswith("image/"):
+        # HEIC photos only show in Safari; others get the download button.
+        return dict(out, kind="image")
+    if media == "application/pdf":
+        return dict(out, kind="pdf")
+    if ext in (".xlsx", ".xlsm", ".csv", ".txt", ".log", ".json", ".docx", ".tsv"):
+        content = _att_bytes(att)
+        try:
+            if ext in (".xlsx", ".xlsm", ".docx"):
+                # Zip-based files: refuse ones that unpack to far more than they weigh (zip bombs).
+                import zipfile
+                with zipfile.ZipFile(io.BytesIO(content)) as z:
+                    if sum(i.file_size for i in z.infolist()) > ATT_PREVIEW_UNZIPPED_MAX:
+                        return dict(out, kind="none", reason="This file is too large to preview - download it to open it.")
+            if ext in (".xlsx", ".xlsm"):
+                import openpyxl
+                wb = openpyxl.load_workbook(io.BytesIO(content), read_only=True, data_only=True)
+                sheets = []
+                for ws in wb.worksheets[:ATT_PREVIEW_SHEETS]:
+                    _xl_full_sheet(ws)
+                    rows, more = [], False
+                    for r in ws.iter_rows(values_only=True):
+                        if len(rows) >= ATT_PREVIEW_ROWS: more = True; break
+                        cells = [_pv_cell(v) for v in r[:ATT_PREVIEW_COLS]]
+                        while cells and cells[-1] == "": cells.pop()
+                        rows.append(cells)
+                    while rows and not rows[-1]: rows.pop()
+                    sheets.append({"name": ws.title, "rows": rows, "more": more})
+                wb.close()
+                return dict(out, kind="table", sheets=sheets, more_sheets=len(wb.sheetnames) > ATT_PREVIEW_SHEETS)
+            if ext in (".csv", ".tsv"):
+                text = _pv_text(content)
+                delim = "\t" if ext == ".tsv" else ","
+                rows, more = [], False
+                for r in csv.reader(io.StringIO(text), delimiter=delim):
+                    if len(rows) >= ATT_PREVIEW_ROWS: more = True; break
+                    rows.append([c[:200] for c in r[:ATT_PREVIEW_COLS]])
+                return dict(out, kind="table", sheets=[{"name": name, "rows": rows, "more": more}], more_sheets=False)
+            if ext == ".docx":
+                import zipfile
+                from xml.etree import ElementTree as ET
+                ns = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+                with zipfile.ZipFile(io.BytesIO(content)) as z:
+                    root = ET.fromstring(z.read("word/document.xml"))
+                paras = []
+                for p in root.iter(ns + "p"):
+                    paras.append("".join(t.text or "" for t in p.iter(ns + "t")))
+                text = "\n".join(paras).strip()
+            else:
+                text = _pv_text(content)
+            return dict(out, kind="text", text=text[:ATT_PREVIEW_TEXT], more=len(text) > ATT_PREVIEW_TEXT)
+        except HTTPException:
+            raise
+        except Exception:
+            return dict(out, kind="none", reason="This file could not be read for a preview - download it to open it.")
+    return dict(out, kind="none", reason="No preview for this type of file - download it to open it.")
+
+@app.get("/api/attachments/{aid}/preview")
+def preview_att(aid: int, request: Request):
+    """Preview of an attachment before downloading it (see _att_preview_data)."""
+    return _att_preview_data(_att_for_viewer(aid, request))
 
 INLINE_SAFE_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif", "image/heic", "image/heif", "application/pdf"}
 
@@ -5262,15 +5381,17 @@ def _att_file_response(att, inline=False):
         except Exception:
             raise HTTPException(404, "File missing")
         safe_name = filename.replace('"', "")
+        ascii_name = safe_name.encode("ascii", "replace").decode("ascii").replace("?", "_")
         return Response(
             data,
             media_type=media,
-            headers={"Content-Disposition": f'{"inline" if inline else "attachment"}; filename="{safe_name}"', **nosniff},
+            headers={"Content-Disposition": f'{"inline" if inline else "attachment"}; filename="{ascii_name}"; filename*=UTF-8\'\'{quote(safe_name)}', **nosniff},
         )
     if not path or not os.path.exists(path):
         raise HTTPException(404, "File missing")
     if inline:
-        return FileResponse(path, media_type=media, headers={"Content-Disposition": "inline", **nosniff})
+        safe_name = quote(filename.replace('"', ""))
+        return FileResponse(path, media_type=media, headers={"Content-Disposition": f"inline; filename*=UTF-8''{safe_name}", **nosniff})
     return FileResponse(path, filename=filename, media_type=media, headers=nosniff)
 
 @app.delete("/api/attachments/{aid}")

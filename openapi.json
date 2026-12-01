@@ -2494,7 +2494,56 @@
     "/api/attachments/{aid}/download": {
       "get": {
         "summary": "Download Att",
+        "description": "inline=1 shows a photo / PDF in the browser (the Preview window); other files always download.",
         "operationId": "download_att_api_attachments__aid__download_get",
+        "parameters": [
+          {
+            "name": "aid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Aid"
+            }
+          },
+          {
+            "name": "inline",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 0,
+              "title": "Inline"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/attachments/{aid}/preview": {
+      "get": {
+        "summary": "Preview Att",
+        "description": "Preview of an attachment before downloading it (see _att_preview_data).",
+        "operationId": "preview_att_api_attachments__aid__preview_get",
         "parameters": [
           {
             "name": "aid",
