@@ -335,6 +335,8 @@ body.scan-mode .layout{display:none}
 .attpv-tw table{font-size:12.5px;background:#fff}.attpv-tw td{white-space:nowrap;padding:5px 8px;border:1px solid var(--border,#E5E7EB)}.attpv-hd td{font-weight:700;background:#F1F5F9}
 .attpv-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}.attpv-tabs button{border:1px solid var(--border,#CBD5E1);background:#fff;border-radius:999px;padding:4px 12px;font-size:12.5px;cursor:pointer}.attpv-tabs button.on{background:var(--pri,#2563EB);color:#fff;border-color:var(--pri,#2563EB)}
 @media(max-width:600px){.attpv{padding:0}.attpv-box{height:100%;border-radius:0}}
+.vt-planned{color:#1D4ED8;font-weight:600}.vt-warn{padding:10px 12px;background:#FEF2F2;border:1px solid #FECACA;border-radius:8px;font-size:12.5px;color:#991B1B}.vt-note{padding:10px 12px;background:#EFF6FF;border:1px solid #BFDBFE;border-radius:8px;font-size:12.5px;color:#1E40AF}
+@media(max-width:900px){.vt-info{grid-template-columns:repeat(2,1fr)!important}}
 </style>
 </head>
 <body>
@@ -643,7 +645,7 @@ body.scan-mode .layout{display:none}
 <div class="card" style="margin-bottom:16px;scroll-margin-top:90px" data-gid="g-vt">
 <div class="card-h"><h3><i class="fas fa-truck-pickup"></i> 7. Vendor Truck Assignment</h3><a href="javascript:void(0)" onclick="return guideJump(this,'top')" style="font-size:12px;color:var(--muted);text-decoration:none"><i class="fas fa-arrow-up"></i> Top</a></div>
 <div class="card-b">
-<ol class="guide-steps"><li>Shows every trip that still needs a driver, with all its drops and MAWBs, and its Final Call &mdash; or its <strong>Initial Call datetime (TBC)</strong> when no Final Call is set yet, shown as a range from the earliest to the latest drop. The <strong>Initial Call (TBC)</strong> column shows each request&rsquo;s own.</li><li>Filter by <strong>Department</strong>, <strong>Truck Vendor</strong>, <strong>Truck Type</strong> and <strong>Origin</strong> (vendors see Truck Type and Origin), and by <strong>Call datetime</strong>: <em>Has Final Call</em> (trips with a Final Call set) or <em>Initial Call (TBC) only</em> (trips with no Final Call yet).</li><li><strong>Set Final Call</strong> / <strong>Edit Final Call</strong> (internal users with this page &mdash; not vendors): click it on a trip, pick the date and time and click <strong>Save Final Call</strong>. It applies to every request on the trip, and can be set or changed until a driver is assigned.</li><li>Vendors pick a Driver / Fleet account for each trip and click <strong>Assign Driver</strong> (see the User Guide for Vendors). Internal users see the list in view-only mode.</li><li><strong>Cancel Trip</strong> (Admin / Master Admin, only before a driver is assigned): after you confirm in the pop-up, every request on the trip goes from Allocated back to <strong>Pending</strong> &mdash; its trip ID, vendor, truck type, drop order, Final Call and estimated cost are removed &mdash; and it appears again on Pending Allocation to Vendors.</li><li>The trip then shows the driver and truck plate on the Masterlist. It stays <strong>Allocated</strong> until the driver taps <strong>Depart</strong> in the scanning app.</li></ol>
+<ol class="guide-steps"><li>Shows every trip that still needs a driver, with all its drops and MAWBs, and its Final Call &mdash; or its <strong>Initial Call datetime (TBC)</strong> when no Final Call is set yet, shown as a range from the earliest to the latest drop. The <strong>Initial Call (TBC)</strong> column shows each request&rsquo;s own.</li><li>Filter by <strong>Department</strong>, <strong>Truck Vendor</strong>, <strong>Truck Type</strong> and <strong>Origin</strong> (vendors see Truck Type and Origin), and by <strong>Call datetime</strong>: <em>Has Final Call</em> (trips with a Final Call set) or <em>Initial Call (TBC) only</em> (trips with no Final Call yet).</li><li><strong>Set Final Call</strong> / <strong>Edit Final Call</strong> (internal users with this page &mdash; not vendors): click it on a trip, pick the date and time and click <strong>Save Final Call</strong>. It applies to every request on the trip, and can be set or changed until a driver is assigned.</li><li>Each trip shows its <strong>Truck Utilisation</strong>: the trip&rsquo;s quantity (in base units) against the truck type&rsquo;s capacity &mdash; green above 85%, yellow 70&ndash;85%, red below 70%.</li><li>Vendors pick a Driver / Fleet account for each trip and click <strong>Assign Driver</strong> (see the User Guide for Vendors). A trip <strong>with a Final Call</strong> goes to the driver app at once and leaves this page. A trip with <strong>no Final Call yet</strong> keeps the driver as <strong>Driver (planned)</strong>: it stays here, the vendor can change the driver any time, and saving the Final Call sends the trip to that driver&rsquo;s app (if the driver can no longer take it &mdash; e.g. the account was switched off &mdash; you are told and the vendor picks again).</li><li><strong>Switch Vendor</strong> (internal users, before a driver has the trip): choose the new vendor and type the <strong>reason</strong> (required). The planned driver, truck plate # and trip ID are removed; a <strong>new trip ID</strong> with the new vendor&rsquo;s prefix replaces the old one on every page (e.g. Masterlist), and the estimated cost uses the new vendor&rsquo;s rates.</li><li><strong>Change Truck Type</strong> (internal users, trips with no Final Call yet): pick the new type &mdash; each option shows the truck utilisation it would have. Below <strong>85%</strong> a warning pop-up asks you to confirm. The new truck type shows on every page (e.g. Masterlist) and the estimated cost is recalculated; a planned driver whose truck is another type is removed.</li><li>Every vendor switch and truck type change (with the reason) is listed under <strong>Trip changes</strong> when you <strong>View</strong> the request on the Masterlist. Vendors do not see the reasons.</li><li><strong>Cancel Trip</strong> (Admin / Master Admin, only before a driver is assigned): after you confirm in the pop-up, every request on the trip goes from Allocated back to <strong>Pending</strong> &mdash; its trip ID, vendor, truck type, drop order, Final Call and estimated cost are removed &mdash; and it appears again on Pending Allocation to Vendors.</li><li>The trip then shows the driver and truck plate on the Masterlist. It stays <strong>Allocated</strong> until the driver taps <strong>Depart</strong> in the scanning app.</li></ol>
 <div class="g-shots"><figure class="g-shot"><a href="/guide/07-vendor-trucks.jpg?v=20261201" target="_blank" rel="noopener" title="Open full size"><img src="/guide/07-vendor-trucks.jpg?v=20261201" alt="The Call datetime filter, Set / Edit Final Call and each drop’s Initial Call (TBC) (outlined). A trip with no Final Call shows its Initial Call range." loading="lazy"></a><figcaption><i class="fas fa-image"></i> The <strong>Call datetime</strong> filter, <strong>Set / Edit Final Call</strong> and each drop&rsquo;s <strong>Initial Call (TBC)</strong> (outlined). A trip with no Final Call shows its Initial Call range.</figcaption></figure><figure class="g-shot"><a href="/guide/07b-final-call.jpg?v=20261201" target="_blank" rel="noopener" title="Open full size"><img src="/guide/07b-final-call.jpg?v=20261201" alt="Set Final Call: pick the date and time, then Save Final Call." loading="lazy"></a><figcaption><i class="fas fa-image"></i> Set Final Call: pick the date and time, then <strong>Save Final Call</strong>.</figcaption></figure></div>
 </div></div>
 <div class="card" style="margin-bottom:16px;scroll-margin-top:90px" data-gid="g-da">
@@ -774,7 +776,7 @@ body.scan-mode .layout{display:none}
 <div class="card" style="margin-bottom:16px;scroll-margin-top:90px" data-gid="gv-assign">
 <div class="card-h"><h3><i class="fas fa-truck-pickup"></i> 3. Assign a driver to a trip</h3><a href="javascript:void(0)" onclick="return guideJump(this,'top')" style="font-size:12px;color:var(--muted);text-decoration:none"><i class="fas fa-arrow-up"></i> Top</a></div>
 <div class="card-b">
-<ol class="guide-steps"><li>Open <strong>Vendor Truck Assignment</strong>. Each card is a trip waiting for a driver, with its final call time (or its Initial Call (TBC) range if no final call is set yet; each drop&rsquo;s own is in the <strong>Initial Call (TBC)</strong> column), truck type and every drop. Use the <strong>Truck Type</strong>, <strong>Origin</strong> and <strong>Call datetime</strong> (has Final Call / Initial Call only) filters to find a trip quickly. The Final Call is set by the operations team &mdash; you cannot change it.</li><li>In <strong>Select driver / fleet account</strong>, pick a driver. Only your <strong>active</strong> accounts whose truck matches the trip's <strong>truck type</strong> are listed (username, name, phone, plate).</li><li>Click <strong>Assign Driver</strong>. The trip leaves this list and appears in the driver's Scanning App. The SP PH operations team gets a Google Chat alert with the trip, driver and truck details.</li><li>No driver in the list? Add one (or set the right truck) on <strong>Fleet Management</strong>.</li></ol>
+<ol class="guide-steps"><li>Open <strong>Vendor Truck Assignment</strong>. Each card is a trip waiting for a driver, with its final call time (or its Initial Call (TBC) range if no final call is set yet; each drop&rsquo;s own is in the <strong>Initial Call (TBC)</strong> column), truck type and every drop. Use the <strong>Truck Type</strong>, <strong>Origin</strong> and <strong>Call datetime</strong> (has Final Call / Initial Call only) filters to find a trip quickly. The Final Call is set by the operations team &mdash; you cannot change it.</li><li>In <strong>Select driver / fleet account</strong>, pick a driver. Only your <strong>active</strong> accounts whose truck matches the trip's <strong>truck type</strong> are listed (username, name, phone, plate).</li><li>Click <strong>Assign Driver</strong>.<ul><li><strong>Trip with a Final Call:</strong> the trip leaves this list and appears in the driver's Scanning App. The SP PH operations team gets a Google Chat alert with the trip, driver and truck details.</li><li><strong>Trip with only an Initial Call (TBC):</strong> the driver is saved as <strong>Driver (planned)</strong> and the trip stays on this page &mdash; it is <em>not</em> in the driver's app yet. Pick another driver and click <strong>Change Driver</strong>, or <strong>Remove</strong>, any time. When the operations team sets the Final Call, the trip goes to the planned driver's app and leaves this page.</li></ul></li><li>Each card shows the trip's <strong>Truck Utilisation</strong> (how full the truck is: green above 85%, yellow 70&ndash;85%, red below 70%).</li><li>The operations team may move a trip to another vendor or change its truck type before the Final Call: the trip then leaves your list (new vendor) or shows the new truck type; a planned driver whose truck no longer fits is removed.</li><li>No driver in the list? Add one (or set the right truck) on <strong>Fleet Management</strong>.</li></ol>
 <div class="guide-tip"><i class="fas fa-lightbulb"></i> Wrong driver? While the trip is still <strong>Allocated</strong> (before the driver taps Depart), use <i class="fas fa-user-slash"></i> <strong>Remove driver</strong> on the Masterlist &mdash; the trip comes back here.</div>
 <div class="g-shots"><figure class="g-shot"><a href="/guide/v04-assign.jpg?v=20261201" target="_blank" rel="noopener" title="Open full size"><img src="/guide/v04-assign.jpg?v=20261201" alt="Filter by Call datetime, pick the driver for the trip (outlined), then Assign Driver." loading="lazy"></a><figcaption><i class="fas fa-image"></i> Filter by <strong>Call datetime</strong>, pick the driver for the trip (outlined), then <strong>Assign Driver</strong>.</figcaption></figure></div>
 </div></div>
@@ -2069,8 +2071,12 @@ async function viewReq(id){
     h+=sec('Trip, truck &amp; driver','truck',[
       f('Trip ID',r.trip_id?'<span class="badge b-bl">'+esc(r.trip_id)+'</span>':'-'),f('Drop #',v(r.drop_sequence)),
       f('Truck Type',v(r.truck_type_name)),f('Truck Plate #',v(r.plate_number)),
-      f('Vendor',v(r.vendor_name)),f('Driver',v(r.driver_username)),
-      f('Driver Name',v(r.driver_name)),f('Driver Phone',v(r.driver_phone))]);
+      f('Vendor',v(r.vendor_name)),f('Driver',r.driver_username?v(r.driver_username):(r.planned_driver?'<span class="vt-planned">'+esc(r.planned_driver.username)+'</span><br><small style="color:var(--muted)">Planned &mdash; sent to the driver app when the Final Call is set</small>':'-')),
+      f('Driver Name',v(r.driver_name||(r.planned_driver&&r.planned_driver.driver_name)||'')),f('Driver Phone',v(r.driver_phone))]);
+    if((r.trip_changes||[]).length){
+      h+='<div class="vw-sec" style="margin-bottom:14px"><h4><i class="fas fa-clock-rotate-left"></i> Trip changes</h4><div class="tw"><table style="font-size:12.5px"><thead><tr><th>When</th><th>Change</th><th>From</th><th>To</th><th>Trip ID</th><th>Reason</th><th>By</th></tr></thead><tbody>'+
+        r.trip_changes.map(c=>'<tr><td style="white-space:nowrap">'+fmtD(c.created_at)+'</td><td>'+(c.change_type==='vendor'?'Vendor switched':c.change_type==='truck_type'?'Truck type changed':esc(c.change_type))+'</td><td>'+esc(c.old_value||'-')+'</td><td>'+esc(c.new_value||'-')+'</td><td style="white-space:nowrap">'+(c.old_trip_id&&c.new_trip_id&&c.old_trip_id!==c.new_trip_id?esc(c.old_trip_id)+' &rarr; '+esc(c.new_trip_id):esc(c.new_trip_id||'-'))+'</td><td style="white-space:pre-wrap">'+esc(c.reason||'-')+'</td><td>'+esc(c.changed_by||'')+'</td></tr>').join('')+'</tbody></table></div></div>';
+    }
     h+=sec('Milestones','clock',[
       f('Arrived Pickup',fmtD(r.arrived_pickup_datetime)+geoHtml(r,'arrived_pickup_datetime',1)),f('Start Loading',fmtD(r.start_loading_datetime)+geoHtml(r,'start_loading_datetime',1)),
       f('End Loading',fmtD(r.end_loading_datetime)+geoHtml(r,'end_loading_datetime',1)),f('Arrived Destination',fmtD(r.arrived_dest_datetime)+geoHtml(r,'arrived_dest_datetime',1)),
@@ -3037,7 +3043,7 @@ async function loadVT(){
       if(isVendor){notice.style.display='none'}
       else{
         notice.style.display='block';
-        notice.innerHTML='<div class="card" style="border:1px solid var(--bdr);background:var(--bg)"><div class="card-b" style="padding:12px 16px;font-size:13px;color:var(--mut)"><i class="fas fa-eye" style="color:var(--info)"></i> View only &mdash; trucks are assigned by the vendor.'+(vtCanSetFC()?' You can <strong>Set / Edit Final Call</strong> on a trip until a driver is assigned.':'')+(isAdmin?' Admins can <strong>Cancel Trip</strong> to send its requests back to <strong>Pending</strong> for re-allocation.':'')+'</div></div>';
+        notice.innerHTML='<div class="card" style="border:1px solid var(--bdr);background:var(--bg)"><div class="card-b" style="padding:12px 16px;font-size:13px;color:var(--mut)"><i class="fas fa-eye" style="color:var(--info)"></i> View only &mdash; trucks are assigned by the vendor.'+(vtCanSetFC()?' You can <strong>Set / Edit Final Call</strong> and <strong>Switch Vendor</strong> on a trip until a driver is assigned, and <strong>Change Truck Type</strong> while it has no Final Call. A driver the vendor picked before the Final Call is sent to the driver app when the Final Call is set.':'')+(isAdmin?' Admins can <strong>Cancel Trip</strong> to send its requests back to <strong>Pending</strong> for re-allocation.':'')+'</div></div>';
       }
     }
     renderVT();
@@ -3109,10 +3115,14 @@ function renderVT(){
       html+='<div><strong style="color:var(--pri);font-size:15px">'+(g.trip_id||'-')+'</strong> '+stBadge(g.status_id===3?'In Transit':'Allocated',g.status_id===3?'#8B5CF6':'#3B82F6')+' <span style="color:var(--mut);font-size:12px">| '+(g.requests?g.requests.length:0)+' request(s)</span></div>';
       const canCancel=!isVendor&&isAdmin&&!g.assigned_driver&&!g.assigned_truck&&g.status_id!==3;
       html+='<div style="font-size:13px;color:var(--mut);display:flex;align-items:center;gap:12px;flex-wrap:wrap">'+(canCancel?'<button class="btn btn-sm btn-d vt-cancel" onclick="cancelTripAsk('+i+')" title="Send every request on this trip back to Pending"><i class="fas fa-ban"></i> Cancel Trip</button>':'')+'<span>'+(g.final_call_datetime?'<i class="fas fa-phone"></i> Final call: <strong class="vt-fc">'+fmtD(g.final_call_datetime)+'</strong>':(g.call_datetime?'<i class="fas fa-clock"></i> Initial Call Datetime (TBC): <strong class="vt-ic">'+vtCallRange(g)+'</strong> <span class="badge" style="background:#FEF3C7;color:#92400E">no Final Call yet</span>':''))+'</span>'+
-        (vtCanSetFC()&&!g.assigned_driver&&!g.assigned_truck&&g.status_id!==3?'<button class="btn btn-sm btn-o vt-fc-btn" onclick="vtFinalCallAsk('+i+')"><i class="fas fa-'+(g.final_call_datetime?'pen':'calendar-plus')+'"></i> '+(g.final_call_datetime?'Edit Final Call':'Set Final Call')+'</button>':'')+'</div></div>';
-      const ad=g.assigned_driver;
-      const who=ad?(ad.driver_name||ad.username)+(ad.plate_number?' ('+ad.plate_number+')':''):(tc?(tc.plate_number+(tc.driver_name?' ('+tc.driver_name+')':'')):'<span style="color:#D97706;font-weight:600">Not assigned</span>');
-      html+='<div class="fr" style="grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:10px;font-size:13px"><div><label class="fl">Truck Type</label><p style="font-size:13px">'+(g.truck_type_name||'-')+'</p></div><div><label class="fl">Origin</label><p style="font-size:13px">'+(g.origin_port_name||'-')+'</p></div><div><label class="fl">Total Drops</label><p style="font-size:13px">'+((g.requests||[]).length||0)+'</p></div><div><label class="fl">'+(ad?'Assigned Driver':'Assigned Truck')+'</label><p style="font-size:13px">'+(ad?esc(who):who)+'</p></div></div>';
+        (vtCanSetFC()&&!g.assigned_driver&&!g.assigned_truck&&g.status_id!==3?'<button class="btn btn-sm btn-o vt-fc-btn" onclick="vtFinalCallAsk('+i+')"><i class="fas fa-'+(g.final_call_datetime?'pen':'calendar-plus')+'"></i> '+(g.final_call_datetime?'Edit Final Call':'Set Final Call')+'</button>'+
+          (!g.final_call_datetime?'<button class="btn btn-sm btn-o vt-tt-btn" onclick="vtTruckTypeAsk('+i+')"><i class="fas fa-truck"></i> Change Truck Type</button>':'')+
+          '<button class="btn btn-sm btn-o vt-sv-btn" onclick="vtSwitchVendorAsk('+i+')"><i class="fas fa-right-left"></i> Switch Vendor</button>':'')+'</div></div>';
+      const ad=g.assigned_driver,pd=g.planned_driver;
+      const who=ad?esc((ad.driver_name||ad.username)+(ad.plate_number?' ('+ad.plate_number+')':'')):
+        pd?'<span class="vt-planned"><i class="fas fa-user-clock"></i> '+esc((pd.driver_name||pd.username)+(pd.plate_number?' ('+pd.plate_number+')':''))+'</span><br><span style="font-size:11.5px;color:var(--mut)">Planned &mdash; sent to the driver app when the Final Call is set</span>':
+        (tc?esc(tc.plate_number+(tc.driver_name?' ('+tc.driver_name+')':'')):'<span style="color:#D97706;font-weight:600">Not assigned</span>');
+      html+='<div class="fr vt-info" style="grid-template-columns:repeat(5,1fr);gap:10px;margin-bottom:10px;font-size:13px"><div><label class="fl">Truck Type</label><p style="font-size:13px" class="vt-tt">'+esc(g.truck_type_name||'-')+'</p></div><div><label class="fl">Truck Utilisation</label><p style="font-size:13px" class="vt-util">'+vtUtil(g)+'</p></div><div><label class="fl">Origin</label><p style="font-size:13px">'+esc(g.origin_port_name||'-')+'</p></div><div><label class="fl">Total Drops</label><p style="font-size:13px">'+((g.requests||[]).length||0)+'</p></div><div><label class="fl">'+(ad?'Assigned Driver':pd?'Driver (planned)':'Assigned Truck')+'</label><p style="font-size:13px" class="vt-who">'+who+'</p></div></div>';
       html+='<div style="overflow-x:auto"><table style="width:100%;font-size:13px;border-collapse:collapse"><thead><tr style="text-align:left;color:var(--mut);font-size:11px;text-transform:uppercase"><th style="padding:4px 6px">Drop</th><th>Request #</th><th>Requestor</th><th>Account</th><th>Origin</th><th>Destination</th><th>Initial Call (TBC)</th><th>International MAWB</th><th>Domestic MAWB</th><th>Qty</th><th>Weight / Volume</th></tr></thead><tbody>';
       (g.requests||[]).forEach((r,ri)=>{
         html+='<tr style="border-top:1px solid var(--bdr)"><td style="padding:5px 6px"><b>'+(r.drop_sequence||(ri+1))+'</b></td><td>'+(r.request_number||'')+'</td><td>'+esc(r.requestor_name||'')+'</td><td>'+esc(r.account_name||'-')+'</td><td>'+esc(r.origin_port_name||'-')+'</td><td>'+esc(r.destination_port_name||'-')+'</td><td style="white-space:nowrap">'+(r.call_datetime?fmtD(r.call_datetime):'-')+'</td><td>'+esc(r.international_mawb||'-')+'</td><td>'+esc(r.domestic_mawb||'-')+'</td><td>'+(r.quantity||0)+' '+esc(r.packaging_type_name||'')+'</td><td>'+(r.weight_kg||0)+' KG / '+(r.volume_cbm||0)+' CBM</td></tr>';
@@ -3124,10 +3134,14 @@ function renderVT(){
         const vtMsg=vtList.length?'Select driver / fleet account ('+(g.truck_type_name||'any truck type')+')...':'No active driver / fleet account with a '+(g.truck_type_name||'matching')+' truck - set one up on the Fleet Management page';
         html+='<div style="margin-top:12px;display:flex;gap:10px;align-items:flex-end"><div class="fg" style="flex:1"><label class="fl">Select driver / fleet account * <span style="font-weight:400;color:var(--muted)">(only '+esc(g.truck_type_name||'matching')+' trucks)</span></label><select class="fs" id="vtDriver-'+i+'"><option value="">'+vtMsg+'</option>';
         vtList.forEach(d=>{
-          html+='<option value="'+d.id+'">'+esc(d.username)+(d.driver_name?' - '+esc(d.driver_name):'')+(d.driver_phone?' - '+esc(d.driver_phone):' - no phone')+(d.plate_number?' ('+esc(d.plate_number)+(d.truck_type_name?' - '+esc(d.truck_type_name):'')+')':'')+'</option>';
+          html+='<option value="'+d.id+'"'+(pd&&+pd.id===+d.id?' selected':'')+'>'+esc(d.username)+(d.driver_name?' - '+esc(d.driver_name):'')+(d.driver_phone?' - '+esc(d.driver_phone):' - no phone')+(d.plate_number?' ('+esc(d.plate_number)+(d.truck_type_name?' - '+esc(d.truck_type_name):'')+')':'')+'</option>';
         });
-        html+='</select></div><button class="btn btn-p" onclick="assignVT('+i+')"><i class="fas fa-check"></i> Assign Driver</button></div>';
-        html+='<div style="margin-top:8px;font-size:12px;color:var(--mut)"><i class="fas fa-info-circle"></i> The account\'s truck (plate above) is assigned with the driver, and the trip stays <strong>Allocated</strong> until the driver scans <strong>Depart</strong> in the scanning app.</div>';
+        const fc=!!g.final_call_datetime;
+        html+='</select></div><button class="btn btn-p" onclick="assignVT('+i+')"><i class="fas fa-check"></i> '+(fc?'Assign Driver':(pd?'Change Driver':'Assign Driver'))+'</button>'+
+          (pd&&!fc?'<button class="btn btn-o" onclick="vtClearPlanned('+i+')" title="Remove the planned driver"><i class="fas fa-user-xmark"></i> Remove</button>':'')+'</div>';
+        html+='<div style="margin-top:8px;font-size:12px;color:var(--mut)"><i class="fas fa-info-circle"></i> '+(fc
+          ?'The trip has its Final Call: assigning sends it to the driver app at once and it leaves this page. The account\'s truck is assigned with the driver, and the trip stays <strong>Allocated</strong> until the driver scans <strong>Depart</strong>.'
+          :'No Final Call yet: you can assign a driver now and change them any time. The trip stays on this page and is sent to the driver app when the Final Call is set.')+'</div>';
       }
       html+='</div></div>';
       });
@@ -3143,6 +3157,7 @@ function vtFinalCallAsk(i){
     (cur?'Current Final Call: <strong>'+fmtD(cur)+'</strong>.':'This trip has no Final Call yet'+(g.call_datetime?' &mdash; Initial Call (TBC): <strong>'+vtCallRange(g)+'</strong>':'')+'.')+
     ' The Final Call applies to all '+((g.requests||[]).length)+' request(s) on the trip.</p>'+
     '<div class="fg"><label class="fl">Final Call datetime *</label><input type="datetime-local" class="fi" id="vtFcIn" value="'+esc(pre)+'"></div>'+
+    (g.planned_driver?'<div style="padding:8px 10px;background:#EFF6FF;border:1px solid #BFDBFE;border-radius:8px;font-size:12.5px;color:#1E40AF;margin-bottom:8px"><i class="fas fa-user-clock"></i> The vendor picked <strong>'+esc(g.planned_driver.driver_name||g.planned_driver.username)+'</strong>'+(g.planned_driver.plate_number?' ('+esc(g.planned_driver.plate_number)+')':'')+': saving the Final Call sends the trip to this driver&rsquo;s app, and it leaves this page.</div>':'')+
     '<div style="font-size:12px;color:var(--muted)"><i class="fas fa-info-circle"></i> The vendor and driver see the new Final Call straight away. A driver who arrives at pickup after it must give a late reason.</div>';
   document.getElementById('mFoot').innerHTML='<button class="btn btn-o" onclick="closeM()">Cancel</button><button class="btn btn-p" id="vtFcGo" onclick="vtFinalCallGo('+i+')"><i class="fas fa-save"></i> Save Final Call</button>';
   document.getElementById('overlay').classList.add('on');
@@ -3156,7 +3171,9 @@ async function vtFinalCallGo(i){
     const res=await fetch('/api/trips/'+encodeURIComponent(g.trip_id)+'/final-call',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({final_call_datetime:v})});
     if(!res.ok)throw new Error(await apiErr(res));
     const out=await res.json();
-    closeM();toast('Final Call for '+(g.trip_id||'')+' '+(out.previous?'changed':'set')+' to '+fmtD(out.final_call_datetime));
+    closeM();toast('Final Call for '+(g.trip_id||'')+' '+(out.previous?'changed':'set')+' to '+fmtD(out.final_call_datetime)+
+      (out.driver_assigned?' - the planned driver now has the trip'+(out.driver_assigned.plate_number?' ('+out.driver_assigned.plate_number+')':''):''));
+    if(out.driver_not_assigned)toast('The planned driver could not be assigned: '+out.driver_not_assigned+' - the vendor must pick a driver again','error');
     loadVT();
   }catch(e){toast(e.message||'Could not save','error');if(b)b.disabled=false}
 }
@@ -3191,11 +3208,100 @@ async function assignVT(i){
     const res=await fetch('/api/trips/'+encodeURIComponent(g.trip_id)+'/assign-driver',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({driver_account_id:+sel.value})});
     if(!res.ok){throw new Error(await apiErr(res))}
     const d=(g.drivers||[]).find(x=>+x.id===+sel.value);
+    const out=await res.json().catch(()=>({}));
+    if(out.planned){toast((d&&d.driver_name?d.driver_name:d&&d.username?d.username:'Driver')+' saved for '+g.trip_id+' - sent to the driver app when the Final Call is set');loadVT();return}
     toast(g.trip_id+' assigned to '+(d&&d.driver_name?d.driver_name:d&&d.username?d.username:'the driver')+(d&&d.plate_number?' ('+d.plate_number+')':'')+'!');
     loadVT();loadFleet();loadML();loadDash();
   }catch(e){toast(e.message,'error')}
 }
 
+/* Truck utilisation of a trip (the server sends units / capacity / %). */
+function vtUtil(g){
+  if(g.utilisation==null)return '<span style="color:var(--muted);font-weight:600">No capacity set</span>';
+  return utilBadge(g.utilisation)+'<span style="display:block;font-size:11.5px;color:var(--mut)">'+(Math.round((g.units||0)*10)/10)+' / '+g.max_capacity_units+' units</span>';
+}
+async function vtClearPlanned(i){
+  const g=vtData[i];if(!g)return;
+  try{
+    const res=await fetch('/api/trips/'+encodeURIComponent(g.trip_id)+'/planned-driver',{method:'DELETE'});
+    if(!res.ok)throw new Error(await apiErr(res));
+    toast('Planned driver removed from '+g.trip_id);loadVT();
+  }catch(e){toast(e.message||'Failed','error')}
+}
+/* Switch Vendor (internal users): new vendor + a reason; driver, truck and trip ID are replaced. */
+function vtSwitchVendorAsk(i){
+  const g=vtData[i];if(!g)return;
+  const opts=(vendors||[]).filter(v=>v.is_active!==false&&v.is_active!==0&&+v.id!==+g.vendor_id).sort((a,b)=>String(a.name).localeCompare(String(b.name)));
+  document.getElementById('mTitle').textContent='Switch vendor - '+(g.trip_id||'');
+  document.getElementById('mBody').innerHTML='<p style="font-size:13px;color:var(--muted);margin-bottom:10px">Trip <strong>'+esc(g.trip_id||'')+'</strong> is with <strong>'+esc(g.vendor_name||'-')+'</strong> ('+((g.requests||[]).length)+' request(s)).</p>'+
+    '<div class="fg"><label class="fl">New vendor *</label><select class="fs" id="vtSvVendor"><option value="">Select vendor...</option>'+opts.map(v=>'<option value="'+v.id+'">'+esc(v.name)+'</option>').join('')+'</select></div>'+
+    '<div class="fg"><label class="fl">Reason for the change *</label><textarea class="fi" id="vtSvReason" rows="3" maxlength="500" placeholder="Why is the trip moving to another vendor?"></textarea></div>'+
+    '<div class="vt-warn"><i class="fas fa-exclamation-triangle"></i> The '+(g.planned_driver?'driver picked by the current vendor ('+esc(g.planned_driver.driver_name||g.planned_driver.username)+(g.planned_driver.plate_number?', '+esc(g.planned_driver.plate_number):'')+'), ':'')+'truck plate # and trip ID <strong>'+esc(g.trip_id||'')+'</strong> are removed. A new trip ID is issued and shown on every page (e.g. Masterlist). Truck type'+(g.final_call_datetime?', Final Call':'')+' and drop order stay; the estimated cost uses the new vendor&rsquo;s rates.</div>';
+  document.getElementById('mFoot').innerHTML='<button class="btn btn-o" onclick="closeM()">Cancel</button><button class="btn btn-p" id="vtSvGo" onclick="vtSwitchVendorGo('+i+')"><i class="fas fa-right-left"></i> Switch Vendor</button>';
+  document.getElementById('overlay').classList.add('on');
+}
+async function vtSwitchVendorGo(i){
+  const g=vtData[i];if(!g)return;
+  const vid=document.getElementById('vtSvVendor').value,reason=(document.getElementById('vtSvReason').value||'').trim();
+  if(!vid){toast('Choose the new vendor','error');return}
+  if(!reason){toast('Enter the reason for changing the vendor','error');document.getElementById('vtSvReason').focus();return}
+  const b=document.getElementById('vtSvGo');if(b)b.disabled=true;
+  try{
+    const res=await fetch('/api/trips/'+encodeURIComponent(g.trip_id)+'/switch-vendor',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({vendor_id:+vid,reason:reason})});
+    if(!res.ok)throw new Error(await apiErr(res));
+    const out=await res.json();
+    closeM();toast('Trip '+out.old_trip_id+' moved to '+out.vendor_name+' - new trip ID '+out.trip_id);
+    loadVT();if(typeof loadML==='function')loadML();
+  }catch(e){toast(e.message||'Switch failed','error');if(b)b.disabled=false}
+}
+/* Change Truck Type (internal users, no Final Call yet): shows the utilisation on each type;
+   below 85% asks again before saving. */
+function vtTtPct(g,tt){const cap=tt&&+tt.max_capacity_units;return cap>0?Math.round((g.units||0)/cap*1000)/10:null}
+function vtTruckTypeAsk(i){
+  const g=vtData[i];if(!g)return;
+  const opts=(tts||[]).filter(t=>t.is_active!==false&&t.is_active!==0&&+t.id!==+g.truck_type_id);
+  document.getElementById('mTitle').textContent='Change truck type - '+(g.trip_id||'');
+  document.getElementById('mBody').innerHTML='<p style="font-size:13px;color:var(--muted);margin-bottom:10px">Now: <strong>'+esc(g.truck_type_name||'-')+'</strong> &mdash; truck utilisation '+utilText(g.utilisation)+' ('+(Math.round((g.units||0)*10)/10)+' units).</p>'+
+    '<div class="fg"><label class="fl">New truck type *</label><select class="fs" id="vtTtSel" onchange="vtTtPreview('+i+')"><option value="">Select truck type...</option>'+opts.map(t=>{const p=vtTtPct(g,t);return '<option value="'+t.id+'">'+esc(t.name)+(p==null?' (no capacity set)':' - '+p+'%')+'</option>'}).join('')+'</select></div>'+
+    '<div id="vtTtPrev"></div>';
+  document.getElementById('mFoot').innerHTML='<button class="btn btn-o" onclick="closeM()">Cancel</button><button class="btn btn-p" id="vtTtGo" onclick="vtTruckTypeGo('+i+',false)"><i class="fas fa-truck"></i> Change Truck Type</button>';
+  document.getElementById('overlay').classList.add('on');
+}
+function vtTtPreview(i){
+  const g=vtData[i],el=document.getElementById('vtTtPrev');if(!g||!el)return;
+  const tt=(tts||[]).find(t=>+t.id===+document.getElementById('vtTtSel').value);
+  if(!tt){el.innerHTML='';return}
+  const p=vtTtPct(g,tt),pd=g.planned_driver;
+  el.innerHTML='<div style="font-size:13px;margin-bottom:8px">Truck utilisation on '+esc(tt.name)+': '+utilBadge(p)+'</div>'+
+    (p!=null&&p<85?'<div class="vt-warn" style="margin-bottom:8px"><i class="fas fa-exclamation-triangle"></i> Below 85% &mdash; the truck would be under-used.</div>':'')+
+    (pd&&+pd.truck_type_id!==+tt.id?'<div class="vt-note"><i class="fas fa-user-xmark"></i> The planned driver ('+esc(pd.driver_name||pd.username)+') has a '+esc(pd.truck_type_name||'different')+' truck and will be removed.</div>':'');
+}
+async function vtTruckTypeGo(i,confirmed){
+  const g=vtData[i];if(!g)return;
+  const id=document.getElementById('vtTtSel')?.value||(vtData._ttPick&&vtData._ttPick.i===i?vtData._ttPick.id:'');
+  const tt=(tts||[]).find(t=>+t.id===+id);
+  if(!tt){toast('Choose the new truck type','error');return}
+  const p=vtTtPct(g,tt);
+  if(!confirmed&&p!=null&&p<85){vtLowAsk(i,tt,p);return}
+  const b=document.getElementById('vtTtGo');if(b)b.disabled=true;
+  try{
+    const res=await fetch('/api/trips/'+encodeURIComponent(g.trip_id)+'/truck-type',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({truck_type_id:+tt.id,confirm_low_utilisation:!!confirmed})});
+    if(res.status===409){const e=await res.json().catch(()=>({}));const d=e.detail||{};if(d.code==='low_utilisation'){vtLowAsk(i,tt,d.utilisation);return}throw new Error(d.detail||'Change refused')}
+    if(!res.ok)throw new Error(await apiErr(res));
+    const out=await res.json();
+    closeM();toast(g.trip_id+' is now '+out.truck_type_name+(out.utilisation!=null?' ('+out.utilisation+'% utilisation)':'')+(out.planned_driver_removed?' - planned driver removed':''));
+    vtData._ttPick=null;loadVT();if(typeof loadML==='function')loadML();
+  }catch(e){toast(e.message||'Change failed','error');if(b)b.disabled=false}
+}
+/* The low-utilisation warning pop-up (asks before a truck type below 85% is saved). */
+function vtLowAsk(i,tt,p){
+  const g=vtData[i];vtData._ttPick={i:i,id:tt.id};
+  document.getElementById('mTitle').textContent='Low truck utilisation';
+  document.getElementById('mBody').innerHTML='<div class="vt-warn" style="font-size:13.5px"><i class="fas fa-exclamation-triangle"></i> On <strong>'+esc(tt.name)+'</strong>, trip <strong>'+esc(g.trip_id||'')+'</strong> would use only <strong>'+p+'%</strong> of the truck &mdash; below 85%.</div>'+
+    '<p style="font-size:13px;margin-top:10px">Change the truck type to '+esc(tt.name)+' anyway?</p>';
+  document.getElementById('mFoot').innerHTML='<button class="btn btn-o" onclick="vtTruckTypeAsk('+i+')">Back</button><button class="btn btn-d" id="vtTtGo" onclick="vtTruckTypeGo('+i+',true)"><i class="fas fa-check"></i> Yes, change to '+esc(tt.name)+'</button>';
+  document.getElementById('overlay').classList.add('on');
+}
 // --- Driver / Fleet accounts (shown on Fleet Management) -----------------
 let daRows=[],daTrucks=[];
 function loadDA(){return loadFleet()}

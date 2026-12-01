@@ -3859,6 +3859,7 @@
     "/api/trips/{trip_id}/assign-driver": {
       "post": {
         "summary": "Assign Trip Driver",
+        "description": "Vendor picks the driver. A trip with a Final Call goes to the driver app straight away\n(and leaves Vendor Truck Assignment). A trip with only an Initial Call (TBC) keeps the\ndriver as 'planned': it stays on the page, the driver can be changed any time, and it is\nsent to the driver app when the Final Call is set.",
         "operationId": "assign_trip_driver_api_trips__trip_id__assign_driver_post",
         "parameters": [
           {
@@ -3893,11 +3894,125 @@
         }
       }
     },
+    "/api/trips/{base}/planned-driver": {
+      "delete": {
+        "summary": "Clear Planned Driver",
+        "description": "Vendor removes the driver picked for a trip that has no Final Call yet.",
+        "operationId": "clear_planned_driver_api_trips__base__planned_driver_delete",
+        "parameters": [
+          {
+            "name": "base",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Base"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/trips/{base}/final-call": {
       "put": {
         "summary": "Set Trip Final Call",
         "description": "Set or change the Final Call of a trip still waiting for a driver (Vendor Truck\nAssignment). Internal users whose role has that page only - never vendors.",
         "operationId": "set_trip_final_call_api_trips__base__final_call_put",
+        "parameters": [
+          {
+            "name": "base",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Base"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/trips/{base}/switch-vendor": {
+      "post": {
+        "summary": "Switch Trip Vendor",
+        "description": "Internal users move a trip still waiting for its driver to another vendor. A reason is\nrequired. The driver picked by the old vendor is removed and a new trip ID (with the new\nvendor's prefix) replaces the old one everywhere (Masterlist, alerts...).",
+        "operationId": "switch_trip_vendor_api_trips__base__switch_vendor_post",
+        "parameters": [
+          {
+            "name": "base",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Base"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/trips/{base}/truck-type": {
+      "post": {
+        "summary": "Change Trip Truck Type",
+        "description": "Internal users change the truck type of a trip that has no Final Call yet. Below 85%\ntruck utilisation on the new type the change needs confirm_low_utilisation (the page asks\nfirst). A driver picked for a truck of another type is removed.",
+        "operationId": "change_trip_truck_type_api_trips__base__truck_type_post",
         "parameters": [
           {
             "name": "base",

@@ -3476,6 +3476,12 @@ def _ov_viewer(r, request):
         r["override_can_decide"] = bool(rv) and rv.get("status") == "pending" and _ov_can_decide(get_user(request))
     except Exception:
         r["override_can_decide"] = False
+    try:
+        if vendor_scope(request)[0] is not None:
+            # Vendors do not see internal vendor-switch reasons.
+            r["trip_changes"] = []
+    except Exception:
+        r["trip_changes"] = []
     return r
 
 def _scan_qty_summary(r):
@@ -3538,6 +3544,14 @@ def _request_view_extras(r):
     """Fields the request view popup shows beside the stored columns: truck plate,
     vendor, driver, delivered date and the foul-trip approver's name."""
     _geo_out([r])
+    try:
+        # Vendor switches / truck type changes made on Vendor Truck Assignment.
+        r["trip_changes"] = _trip_changes(r.get("id"))
+    except Exception:
+        r["trip_changes"] = []
+    if r.get("planned_driver_account_id") and not r.get("driver_account_id"):
+        pd = _driver_public(_driver_row(r["planned_driver_account_id"]))
+        r["planned_driver"] = pd
     try:
         r["override_review"] = _ov_state(trip_base(r.get("trip_id")) or f"req-{r.get('id')}")
     except Exception:
@@ -4752,6 +4766,10 @@ def _trip_payload(key, rs, truck, available_trucks, drivers=None, assigned_drive
     if drivers is not None and want_tt is not None:
         # Only accounts whose truck is the trip's truck type can take the trip.
         drivers = [d for d in drivers if d.get("truck_type_id") == want_tt]
+    units, cap, pct = _trip_util(rs)
+    planned = None
+    if first.get("planned_driver_account_id"):
+        planned = _driver_public(_driver_row(first.get("planned_driver_account_id")))
     return {
         "trip_id": key,
         "status_id": status,
@@ -4770,10 +4788,36 @@ def _trip_payload(key, rs, truck, available_trucks, drivers=None, assigned_drive
         "department_ids": sorted({x.get("department_id") for x in rs if x.get("department_id")}),
         "assigned_truck": truck,
         "assigned_driver": assigned_driver,
+        # Driver picked before the Final Call (not on the driver app yet).
+        "planned_driver": planned,
+        # Truck utilisation: the trip's quantity in base units / the truck type's capacity.
+        "units": units,
+        "max_capacity_units": cap,
+        "utilisation": pct,
         "requests": rs,
         "available_trucks": trucks,
         "drivers": drivers,
     }
+
+def _tt_capacity(tt_id):
+    if not tt_id:
+        return None
+    if LOCAL_MODE:
+        tt = next((t for t in _store["truck_types"] if t["id"] == tt_id), None)
+        return tt.get("max_capacity_units") if tt else None
+    row = db_1("SELECT max_capacity_units FROM truck_types WHERE id=%s", (tt_id,))
+    return row.get("max_capacity_units") if row else None
+
+def _trip_util(rs, tt_id=None, cfg=None):
+    """(base units, capacity, utilisation %) of a trip's requests on a truck type (default:
+    the trip's own) - the same figure as the Trip Utilisation box on Pending Allocation."""
+    if cfg is None:
+        cfg = load_capacity_conversion()
+    units = round(sum(to_base_units(r.get("quantity"), r.get("packaging_type_id"), cfg) for r in rs), 3)
+    if tt_id is None:
+        tt_id = next((r.get("truck_type_id") for r in rs if r.get("truck_type_id")), None)
+    cap = _tt_capacity(tt_id)
+    return units, cap, utilisation_pct(units, cap)
 
 @app.get("/api/trip-assignments")
 def trip_assignments(request: Request):
@@ -4843,7 +4887,7 @@ def trip_assignments(request: Request):
     rows = db_q("""SELECT tr.id, tr.request_number, tr.requestor_name, tr.status_id, tr.drop_sequence, tr.trip_id,
         tr.assigned_truck_id, tr.vendor_id, tr.final_call_datetime, tr.call_datetime, tr.quantity, tr.weight_kg, tr.volume_cbm,
         tr.packaging_type_id, tr.destination_port_id, tr.origin_port_id, tr.truck_type_id, tr.account_id,
-        tr.department_id, tr.driver_account_id, tr.international_mawb, tr.domestic_mawb,
+        tr.department_id, tr.driver_account_id, tr.planned_driver_account_id, tr.international_mawb, tr.domestic_mawb,
         tt.name as truck_type_name, po.name as origin_port_name, pd.name as destination_port_name,
         pt.name as packaging_type_name, a.name as account_name, dp.name as department_name, COALESCE(vv.name, v.name) as vendor_name
         FROM truck_requests tr
@@ -5835,7 +5879,9 @@ SCAN_WRITABLE = set(MILESTONE_FIELDS) | {"late_reason", "driver_account_id", "pi
                                          "pickup_scan_closed_at", "unload_scan_key",
                                          "unload_scan_closed_at", "status_id", "unloading_remarks", "pickup_remarks",
                                          "revised_qty_src", "pickup_manual_count", "unload_manual_count", "unload_count_ref",
-                                         "quantity", "milestone_geo", "pickup_driver_name", "pickup_driver_email"}
+                                         "quantity", "milestone_geo", "pickup_driver_name", "pickup_driver_email",
+                                         # Vendor Truck Assignment (before a driver is on the trip)
+                                         "planned_driver_account_id", "vendor_id", "trip_id", "truck_type_id", "estimated_cost"}
 UNLOADING_REMARKS_MAX = 1000
 _SCAN_FROM = """FROM truck_requests tr
     LEFT JOIN accounts a ON tr.account_id=a.id
@@ -8201,8 +8247,32 @@ def _trip_assign_rows(trip_id, vid=None):
         raise HTTPException(404, "No active requests for this trip")
     return rows
 
+def _check_trip_driver(did, rows, vid):
+    """The driver account may take this trip: active, same vendor, has a truck of the trip's type."""
+    d = _driver_row(did)
+    if not d or not d.get("is_active", 1):
+        raise HTTPException(404, "Driver account not found or not active")
+    if vid is not None and d.get("vendor_id") != vid:
+        raise HTTPException(403, "That driver account belongs to another vendor")
+    for r in rows:
+        if not _owned_by_vendor(r, d.get("vendor_id")):
+            raise HTTPException(403, "That driver account belongs to a different vendor than this trip")
+    if not d.get("truck_id"):
+        raise HTTPException(400, "This driver / fleet account has no truck - set one on the Fleet Management page first")
+    want_tt = next((r.get("truck_type_id") for r in rows if r.get("truck_type_id")), None)
+    if want_tt and d.get("truck_type_id") and d.get("truck_type_id") != want_tt:
+        raise HTTPException(400, "This driver's truck is not the trip's truck type")
+    return d
+
+def _trip_has_final_call(rows):
+    return bool(rows) and all(r.get("final_call_datetime") for r in rows)
+
 @app.post("/api/trips/{trip_id}/assign-driver")
 async def assign_trip_driver(trip_id: str, request: Request):
+    """Vendor picks the driver. A trip with a Final Call goes to the driver app straight away
+    (and leaves Vendor Truck Assignment). A trip with only an Initial Call (TBC) keeps the
+    driver as 'planned': it stays on the page, the driver can be changed any time, and it is
+    sent to the driver app when the Final Call is set."""
     u, vid = require_vendor_or_admin(request)
     body = await request.json()
     did = body.get("driver_account_id")
@@ -8212,18 +8282,32 @@ async def assign_trip_driver(trip_id: str, request: Request):
         did = int(did)
     except (TypeError, ValueError):
         raise HTTPException(400, "driver_account_id must be a number")
-    d = _driver_row(did)
-    if not d or not d.get("is_active", 1):
-        raise HTTPException(404, "Driver account not found or not active")
-    if vid is not None and d.get("vendor_id") != vid:
-        raise HTTPException(403, "That driver account belongs to another vendor")
     rows = _trip_assign_rows(trip_id, vid)
+    if any(r.get("driver_account_id") or r.get("assigned_truck_id") for r in rows) or _trip_has_final_call(rows):
+        return _assign_driver_core(u, vid, trip_id, did, rows)
+    d = _check_trip_driver(did, rows, vid)
     for r in rows:
-        if not _owned_by_vendor(r, d.get("vendor_id")):
-            raise HTTPException(403, "That driver account belongs to a different vendor than this trip")
+        _write_fields(r, {"planned_driver_account_id": did}, u.get("email", ""))
+    return {"ok": True, "planned": True, "trip_id": _scan_base(rows), "assigned": len(rows),
+            "driver_account_id": did, "truck_id": d.get("truck_id"),
+            "plate_number": _truck_plate(d.get("truck_id")), "status_id": 2}
+
+@app.delete("/api/trips/{base}/planned-driver")
+def clear_planned_driver(base: str, request: Request):
+    """Vendor removes the driver picked for a trip that has no Final Call yet."""
+    u, vid = require_vendor_or_admin(request)
+    rows = _trip_assign_rows(base, vid)
+    for r in rows:
+        if r.get("planned_driver_account_id"):
+            _write_fields(r, {"planned_driver_account_id": None}, u.get("email", ""))
+    return {"ok": True, "trip_id": _scan_base(rows)}
+
+def _assign_driver_core(u, vid, trip_id, did, rows=None):
+    """Put the driver (and their truck) on the trip: it appears in the driver app."""
+    if rows is None:
+        rows = _trip_assign_rows(trip_id, vid)
+    d = _check_trip_driver(did, rows, vid)
     tid = d.get("truck_id")
-    if not tid:
-        raise HTTPException(400, "This driver / fleet account has no truck - set one on the Fleet Management page first")
     base = _scan_base(rows)
     prev_drivers = {r.get("driver_account_id") for r in rows}
     _assign_truck_core(u, vid, trip_id, tid, keep_status=True)
@@ -8232,6 +8316,8 @@ async def assign_trip_driver(trip_id: str, request: Request):
         or secrets.token_hex(16)
     for r in rows:
         vals = {"driver_account_id": did}
+        if r.get("planned_driver_account_id"):
+            vals["planned_driver_account_id"] = None
         if not r.get("pickup_scan_key"):
             vals["pickup_scan_key"] = pk
         if not r.get("unload_scan_key"):
@@ -8312,7 +8398,177 @@ async def set_trip_final_call(base: str, request: Request):
         db_x("UPDATE truck_requests SET final_call_datetime=%s, updated_by=%s, updated_at=%s WHERE id IN %s AND status_id=2"
              " AND driver_account_id IS NULL AND assigned_truck_id IS NULL",
              (fc, who, stamp, rids))
-    return {"ok": True, "trip_id": base, "final_call_datetime": fc, "previous": before, "updated": len(rids)}
+    out = {"ok": True, "trip_id": base, "final_call_datetime": fc, "previous": before, "updated": len(rids)}
+    # A driver the vendor picked before the Final Call: the trip now goes to the driver app.
+    planned = next((r.get("planned_driver_account_id") for r in rows if r.get("planned_driver_account_id")), None)
+    if planned:
+        try:
+            res = _assign_driver_core(u, None, base, int(planned))
+            out["driver_assigned"] = {"driver_account_id": res.get("driver_account_id"),
+                                      "plate_number": res.get("plate_number")}
+        except HTTPException as e:
+            # e.g. the account was switched off meanwhile: the vendor picks a driver again.
+            for r in [x for x in _rows_for_base(base) if x.get("status_id") == 2]:
+                if r.get("planned_driver_account_id"):
+                    _write_fields(r, {"planned_driver_account_id": None}, who)
+            out["driver_not_assigned"] = str(e.detail)
+    return out
+
+def _require_vt_internal(request, what):
+    """Internal users whose role has Vendor Truck Assignment - never vendors, drivers or viewers."""
+    u = get_user(request)
+    role = u.get("role", "")
+    if is_vendor_role(role) or role in ("vendor", DRIVER_FLEET_ROLE, "new_user", "viewer") or not has_page(u, FINAL_CALL_PAGE):
+        raise HTTPException(403, f"Only internal users with Vendor Truck Assignment can {what}")
+    return u
+
+def _vt_open_rows(base):
+    """The trip's requests while it is still waiting for its driver on Vendor Truck Assignment."""
+    rows = [r for r in _rows_for_base(base) if r.get("status_id") == 2]
+    if not rows:
+        raise HTTPException(404, "Trip not found (or it is no longer Allocated)")
+    if any(r.get("driver_account_id") or r.get("assigned_truck_id") for r in rows):
+        raise HTTPException(400, "A driver is already assigned to this trip - it is no longer on Vendor Truck Assignment")
+    return sorted(rows, key=lambda x: (x.get("drop_sequence") is None, x.get("drop_sequence") or 0, x["id"]))
+
+def _vendor_name(vid):
+    if not vid:
+        return ""
+    if LOCAL_MODE:
+        return next((v["name"] for v in _store["vendors"] if v["id"] == vid), "")
+    row = db_1("SELECT name FROM vendors WHERE id=%s", (vid,))
+    return (row or {}).get("name") or ""
+
+def _tt_name(tt_id):
+    if not tt_id:
+        return ""
+    if LOCAL_MODE:
+        return next((t["name"] for t in _store["truck_types"] if t["id"] == tt_id), "")
+    row = db_1("SELECT name FROM truck_types WHERE id=%s", (tt_id,))
+    return (row or {}).get("name") or ""
+
+def _log_trip_change(rows, kind, old_trip, new_trip, old_v, new_v, reason, who):
+    stamp = nows()
+    for r in rows:
+        rec = {"truck_request_id": r["id"], "change_type": kind, "old_trip_id": old_trip, "new_trip_id": new_trip,
+               "old_value": (old_v or "")[:255], "new_value": (new_v or "")[:255], "reason": reason or None,
+               "changed_by": who, "created_at": stamp}
+        if LOCAL_MODE:
+            _store.setdefault("trip_change_log", []).append(dict(rec, id=nid("trip_change_log")))
+        else:
+            db_i("""INSERT INTO trip_change_log (truck_request_id,change_type,old_trip_id,new_trip_id,old_value,new_value,reason,changed_by,created_at)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)""", tuple(rec.values()))
+
+def _trip_changes(rid):
+    if LOCAL_MODE:
+        out = [row2d(x) for x in _store.get("trip_change_log", []) if x.get("truck_request_id") == rid]
+    else:
+        out = db_q("SELECT * FROM trip_change_log WHERE truck_request_id=%s ORDER BY id", (rid,))
+    return sorted(out, key=lambda x: x.get("id") or 0)
+
+def _reprice_trip(rows, vendor_id, tt_id, who):
+    """New estimated cost of every drop for a (new) vendor / truck type."""
+    primary = next((r.get("destination_port_id") for r in rows if r.get("drop_sequence") == 1),
+                   rows[0].get("destination_port_id") if rows else None)
+    for r in rows:
+        est = price_request(r, vendor_id, tt_id, primary)[1]
+        _write_fields(r, {"estimated_cost": est or 0}, who)
+
+VT_REASON_MAX = 500
+LOW_UTILISATION_PCT = 85
+
+@app.post("/api/trips/{base}/switch-vendor")
+async def switch_trip_vendor(base: str, request: Request):
+    """Internal users move a trip still waiting for its driver to another vendor. A reason is
+    required. The driver picked by the old vendor is removed and a new trip ID (with the new
+    vendor's prefix) replaces the old one everywhere (Masterlist, alerts...)."""
+    u = _require_vt_internal(request, "switch the vendor of a trip")
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    body = body if isinstance(body, dict) else {}
+    reason = str(body.get("reason") or "").strip()
+    if not reason:
+        raise HTTPException(400, "Enter the reason for changing the vendor")
+    reason = reason[:VT_REASON_MAX]
+    try:
+        new_vid = int(body.get("vendor_id"))
+    except (TypeError, ValueError):
+        raise HTTPException(400, "Choose the new vendor")
+    if LOCAL_MODE:
+        ven = next((v for v in _store["vendors"] if v["id"] == new_vid and v.get("is_active", True)), None)
+    else:
+        ven = db_1("SELECT id, name FROM vendors WHERE id=%s AND is_active=1", (new_vid,))
+    if not ven:
+        raise HTTPException(400, "Vendor not found")
+    rows = _vt_open_rows(base)
+    old_vid = next((r.get("vendor_id") for r in rows if r.get("vendor_id")), None)
+    if old_vid == new_vid:
+        raise HTTPException(400, "The trip is already with this vendor")
+    old_base = _scan_base(rows)
+    new_base = f"{trip_prefix_for_vendor(new_vid)}-{next_seq_string('trip', width0=5)}"
+    who = u.get("email", "")
+    tt_id = next((r.get("truck_type_id") for r in rows if r.get("truck_type_id")), None)
+    for i, r in enumerate(rows):
+        seq = r.get("drop_sequence") or (i + 1)
+        _write_fields(r, {"vendor_id": new_vid, "trip_id": f"{new_base}-{_trip_letter(seq)}",
+                          "planned_driver_account_id": None}, who)
+    _reprice_trip(rows, new_vid, tt_id, who)
+    _log_trip_change(rows, "vendor", old_base, new_base, _vendor_name(old_vid), ven.get("name"), reason, who)
+    return {"ok": True, "old_trip_id": old_base, "trip_id": new_base, "vendor_id": new_vid,
+            "vendor_name": ven.get("name"), "requests": len(rows)}
+
+@app.post("/api/trips/{base}/truck-type")
+async def change_trip_truck_type(base: str, request: Request):
+    """Internal users change the truck type of a trip that has no Final Call yet. Below 85%
+    truck utilisation on the new type the change needs confirm_low_utilisation (the page asks
+    first). A driver picked for a truck of another type is removed."""
+    u = _require_vt_internal(request, "change the truck type of a trip")
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    body = body if isinstance(body, dict) else {}
+    try:
+        tt_id = int(body.get("truck_type_id"))
+    except (TypeError, ValueError):
+        raise HTTPException(400, "Choose the new truck type")
+    if LOCAL_MODE:
+        tt = next((t for t in _store["truck_types"] if t["id"] == tt_id and t.get("is_active", True)), None)
+    else:
+        tt = db_1("SELECT id, name FROM truck_types WHERE id=%s AND is_active=1", (tt_id,))
+    if not tt:
+        raise HTTPException(400, "Truck type not found")
+    rows = _vt_open_rows(base)
+    if _trip_has_final_call(rows):
+        raise HTTPException(400, "This trip has a Final Call - its truck type can no longer be changed")
+    old_tt = next((r.get("truck_type_id") for r in rows if r.get("truck_type_id")), None)
+    if old_tt == tt_id:
+        raise HTTPException(400, "The trip already has this truck type")
+    units, cap, pct = _trip_util(rows, tt_id)
+    low = pct is not None and pct < LOW_UTILISATION_PCT
+    if low and not body.get("confirm_low_utilisation"):
+        raise HTTPException(409, {"code": "low_utilisation", "utilisation": pct,
+                                  "detail": f"Truck utilisation on {tt.get('name')} would be {pct}% (below {LOW_UTILISATION_PCT}%)"})
+    who = u.get("email", "")
+    planned = next((r.get("planned_driver_account_id") for r in rows if r.get("planned_driver_account_id")), None)
+    drop_planned = False
+    if planned:
+        d = _driver_row(planned)
+        drop_planned = not d or d.get("truck_type_id") != tt_id
+    for r in rows:
+        vals = {"truck_type_id": tt_id}
+        if drop_planned:
+            vals["planned_driver_account_id"] = None
+        _write_fields(r, vals, who)
+    vid = next((r.get("vendor_id") for r in rows if r.get("vendor_id")), None)
+    _reprice_trip(rows, vid, tt_id, who)
+    trip = _scan_base(rows)
+    _log_trip_change(rows, "truck_type", trip, trip, _tt_name(old_tt), tt.get("name"),
+                     str(body.get("reason") or "").strip()[:VT_REASON_MAX], who)
+    return {"ok": True, "trip_id": trip, "truck_type_id": tt_id, "truck_type_name": tt.get("name"),
+            "utilisation": pct, "low_utilisation": low, "planned_driver_removed": drop_planned}
 
 @app.post("/api/trips/{base}/cancel-allocation")
 def cancel_trip_allocation(base: str, request: Request):
@@ -8334,7 +8590,7 @@ def cancel_trip_allocation(base: str, request: Request):
     stamp = nows()
     reset = {"status_id": 1, "assigned_truck_id": None, "drop_sequence": None, "trip_id": None,
              "estimated_cost": 0, "actual_cost": 0, "truck_type_id": None, "vendor_id": None,
-             "final_call_datetime": None}
+             "final_call_datetime": None, "planned_driver_account_id": None}
     if LOCAL_MODE:
         for x in _store["truck_requests"]:
             if x["id"] in rids:
@@ -8348,6 +8604,7 @@ def cancel_trip_allocation(base: str, request: Request):
         # The ID list is one parameter (PyMySQL expands it to (1,2,3)); no SQL text is built.
         db_x("""UPDATE truck_requests SET status_id=1, assigned_truck_id=NULL, drop_sequence=NULL, trip_id=NULL,
             estimated_cost=0, actual_cost=0, truck_type_id=NULL, vendor_id=NULL, final_call_datetime=NULL,
+            planned_driver_account_id=NULL,
             updated_by=%s, updated_at=%s WHERE id IN %s AND status_id=2""", (email, stamp, [int(i) for i in rids]))
         for rid in rids:
             if not db_1("SELECT id FROM pending_allocations WHERE truck_request_id=%s AND is_accepted IS NULL", (rid,)):
