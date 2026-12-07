@@ -1144,6 +1144,58 @@ def _startup_normalise_drops():
             print(f"[startup] renumbered drop # for {n} trip(s) to 1..n per trip")
     except Exception as e:  # never block startup over a repair
         print(f"[startup] drop # repair skipped: {e}")
+    try:
+        fixed = repair_trips_missing_driver()
+        if fixed:
+            print(f"[startup] gave {len(fixed)} trip(s) their truck's driver: {', '.join(fixed)}")
+    except Exception as e:
+        print(f"[startup] missing-driver repair skipped: {e}")
+
+REPAIR_DRIVER_DAYS = 30
+
+def repair_trips_missing_driver():
+    """Trips that got a truck plate on the Masterlist Edit window before the driver-account fix
+    were moved to In Transit with no driver, so the driver never saw them in the scanning app
+    (e.g. FTL-00245 on MAG 7671). A recent trip that has a truck but no driver, where nothing
+    has happened yet (no milestone, no pickup scan), gets its truck's Driver / Fleet account
+    and goes back to Allocated - exactly what assigning the driver does. Idempotent."""
+    cutoff = (datetime.now(_GMT8) - timedelta(days=REPAIR_DRIVER_DAYS)).strftime("%Y-%m-%d %H:%M:%S")
+    if LOCAL_MODE:
+        cand = [row2d(x) for x in _store["truck_requests"]
+                if x.get("status_id") in (2, 3) and x.get("assigned_truck_id") and x.get("trip_id")]
+    else:
+        cand = db_q("""SELECT * FROM truck_requests WHERE status_id IN (2,3) AND assigned_truck_id IS NOT NULL
+            AND trip_id IS NOT NULL""")
+    groups = {}
+    for r in cand:
+        groups.setdefault(trip_base(r.get("trip_id")), []).append(r)
+    fixed = []
+    for base, rs in groups.items():
+        if any(r.get("driver_account_id") for r in rs):
+            continue
+        if any(r.get(m) for r in rs for m in MILESTONE_FIELDS) or any(r.get("pickup_scan_closed_at") for r in rs):
+            continue
+        trucks = {r.get("assigned_truck_id") for r in rs}
+        if len(trucks) != 1:
+            continue
+        when = max(str(r.get("final_call_datetime") or r.get("call_datetime") or "") for r in rs)
+        if not when or when.replace("T", " ") < cutoff:
+            continue
+        did = _truck_driver_account(trucks.pop())
+        if not did:
+            continue
+        if _pickup_scans(base):
+            continue
+        pk = next((r.get("pickup_scan_key") for r in rs if r.get("pickup_scan_key")), None) or secrets.token_hex(16)
+        for r in rs:
+            vals = {"driver_account_id": did, "status_id": 2, "planned_driver_account_id": None}
+            if not r.get("pickup_scan_key"):
+                vals["pickup_scan_key"] = pk
+            if not r.get("unload_scan_key"):
+                vals["unload_scan_key"] = secrets.token_hex(16)
+            _write_fields(r, vals, "system: driver repair")
+        fixed.append(base)
+    return fixed
 
 # ---------------------------------------------------------------------------
 # Health
@@ -4951,13 +5003,48 @@ def trip_assignments(request: Request):
     out.sort(key=lambda x: str(x.get("final_call_datetime") or x.get("call_datetime") or "9999-12-31").replace("T", " "))
     return out
 
+def _truck_driver_account(truck_id):
+    """The active Driver / Fleet account of a truck (one per truck)."""
+    if LOCAL_MODE:
+        acc = sorted((d for d in _store["driver_accounts"] if d.get("truck_id") == truck_id and d.get("is_active", True)),
+                     key=lambda d: d["id"])
+        return acc[0]["id"] if acc else None
+    row = db_1("SELECT id FROM driver_accounts WHERE truck_id=%s AND is_active=1 ORDER BY id LIMIT 1", (truck_id,))
+    return row.get("id") if row else None
+
 @app.post("/api/trips/{trip_id}/assign-truck")
 async def assign_trip_truck(trip_id: str, request: Request):
+    """Truck plate # picked on the Masterlist Edit window. An Allocated trip gets the truck's
+    Driver / Fleet account as its driver (so the trip shows in that driver's scanning app) and
+    stays Allocated - only the driver's Depart makes it In Transit. Without a Final Call the
+    driver is kept as planned, like on Vendor Truck Assignment. A trip already on the road can
+    only change truck when it has no driver account (older trips)."""
     u, vid = require_vendor_or_admin(request)
     body = await request.json()
     truck_id = body.get("truck_id")
     if not truck_id: raise HTTPException(400, "truck_id required")
-    return _assign_truck_core(u, vid, trip_id, truck_id)
+    try:
+        truck_id = int(truck_id)
+    except (TypeError, ValueError):
+        raise HTTPException(400, "truck_id must be a number")
+    base = trip_base(trip_id) or trip_id
+    rows = [r for r in _rows_for_base(base) if r.get("status_id") in (2, 3) and _owned_by_vendor(r, vid)]
+    if not rows:
+        raise HTTPException(404, "No active requests for this trip")
+    if any(r.get("status_id") == 3 for r in rows):
+        if any(r.get("driver_account_id") for r in rows):
+            raise HTTPException(400, "This trip is already on the road with its driver - its truck cannot be changed here")
+        return _assign_truck_core(u, vid, trip_id, truck_id, keep_status=True)
+    if any(r.get(m) for r in rows for m in MILESTONE_FIELDS) and not any(r.get("assigned_truck_id") == truck_id for r in rows):
+        raise HTTPException(400, "The driver has already started this trip - remove the driver on the Masterlist first")
+    did = _truck_driver_account(truck_id)
+    if not did:
+        plate = _truck_plate(truck_id) or "This truck"
+        raise HTTPException(400, f"{plate} has no active Driver / Fleet account - create one on Fleet Management first, "
+                                 "so the driver can see the trip in the scanning app")
+    out = _assign_or_plan(u, vid, base, did, [r for r in _trip_assign_rows(base, vid)])
+    out["via_truck"] = True
+    return out
 
 def _assign_truck_core(u, vid, trip_id, truck_id, keep_status=False):
     """Put a truck on a trip: drop sequence, rates and truck status.
@@ -5886,9 +5973,10 @@ UNLOADING_REMARKS_MAX = 1000
 _SCAN_FROM = """FROM truck_requests tr
     LEFT JOIN accounts a ON tr.account_id=a.id
     LEFT JOIN ports po ON tr.origin_port_id=po.id
-    LEFT JOIN ports pd ON tr.destination_port_id=pd.id"""
+    LEFT JOIN ports pd ON tr.destination_port_id=pd.id
+    LEFT JOIN departments sdpt ON tr.department_id=sdpt.id"""
 _SCAN_SELECT = ("SELECT tr.*, a.name as account_name, po.name as origin_port_name, "
-                "pd.name as destination_port_name " + _SCAN_FROM)
+                "pd.name as destination_port_name, sdpt.name as department_name " + _SCAN_FROM)
 
 def _pw_hash(password, salt):
     return hashlib.pbkdf2_hmac("sha256", str(password).encode("utf-8"),
@@ -6366,6 +6454,7 @@ def _scan_row_names(r):
     r["account_name"] = next((a["name"] for a in _store["accounts"] if a["id"] == r.get("account_id")), "")
     r["origin_port_name"] = next((p["name"] for p in _store["ports"] if p["id"] == r.get("origin_port_id")), "")
     r["destination_port_name"] = next((p["name"] for p in _store["ports"] if p["id"] == r.get("destination_port_id")), "")
+    r["department_name"] = next((d["name"] for d in _store["departments"] if d["id"] == r.get("department_id")), "")
     return r
 
 # --- Where the driver was for each milestone ------------------------------------
@@ -7407,6 +7496,12 @@ def _trip_detail(driver, rows):
             "drop_sequence": r.get("drop_sequence"), "drop_no": _drop_no(r, all_rows),
             "status_id": r.get("status_id"),
             "account_name": r.get("account_name") or "",
+            # Shown on My trips so the driver can tell trips apart before starting one.
+            "department_name": r.get("department_name") or "",
+            "international_mawb": r.get("international_mawb") or "",
+            "domestic_mawb": r.get("domestic_mawb") or "",
+            "fid": r.get("fid") or "",
+            "final_call_datetime": to_gmt8(r.get("final_call_datetime")),
             "origin_port_name": r.get("origin_port_name") or "",
             "destination_port_name": r.get("destination_port_name") or "",
             "quantity": r.get("quantity"), "weight_kg": r.get("weight_kg"),
@@ -8282,7 +8377,11 @@ async def assign_trip_driver(trip_id: str, request: Request):
         did = int(did)
     except (TypeError, ValueError):
         raise HTTPException(400, "driver_account_id must be a number")
-    rows = _trip_assign_rows(trip_id, vid)
+    return _assign_or_plan(u, vid, trip_id, did, _trip_assign_rows(trip_id, vid))
+
+def _assign_or_plan(u, vid, trip_id, did, rows):
+    """Assign the driver (Final Call set, or a driver already on the trip) or keep them as the
+    planned driver (no Final Call yet)."""
     if any(r.get("driver_account_id") or r.get("assigned_truck_id") for r in rows) or _trip_has_final_call(rows):
         return _assign_driver_core(u, vid, trip_id, did, rows)
     d = _check_trip_driver(did, rows, vid)

@@ -337,6 +337,13 @@ body.scan-mode .layout{display:none}
 @media(max-width:600px){.attpv{padding:0}.attpv-box{height:100%;border-radius:0}}
 .vt-planned{color:#1D4ED8;font-weight:600}.vt-warn{padding:10px 12px;background:#FEF2F2;border:1px solid #FECACA;border-radius:8px;font-size:12.5px;color:#991B1B}.vt-note{padding:10px 12px;background:#EFF6FF;border:1px solid #BFDBFE;border-radius:8px;font-size:12.5px;color:#1E40AF}
 @media(max-width:900px){.vt-info{grid-template-columns:repeat(2,1fr)!important}}
+.sc-fc{margin:4px 0 2px;font-size:15px;color:#FDE68A}.sc-fc strong{color:#FEF3C7}.sc-fc.none{color:#94A3B8}
+.sc-tdrops{margin:10px 0 12px;display:flex;flex-direction:column;gap:8px}
+.sc-tdrop{background:rgba(148,163,184,.08);border:1px solid rgba(148,163,184,.18);border-radius:10px;padding:8px 10px}
+.sc-tdrop .h{font-weight:700;font-size:13.5px;color:#E2E8F0;margin-bottom:4px;word-break:break-word}.sc-tdrop .h span{font-weight:600;color:#94A3B8}
+.sc-tdrop .g{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-size:13px}.sc-tdrop .g .k{color:#94A3B8}.sc-tdrop .g b{color:#F1F5F9;font-weight:600;word-break:break-all}
+.sc-tmore summary{cursor:pointer;color:#93C5FD;font-size:13px;padding:4px 0}.sc-tmore .sc-tdrop{margin-top:8px}
+.sc-locked .sc-tdrop{opacity:.75}
 </style>
 </head>
 <body>
@@ -789,7 +796,7 @@ body.scan-mode .layout{display:none}
 <div class="card" style="margin-bottom:16px;scroll-margin-top:90px" data-gid="gv-edit">
 <div class="card-h"><h3><i class="fas fa-edit"></i> 5. Update a request (Edit)</h3><a href="javascript:void(0)" onclick="return guideJump(this,'top')" style="font-size:12px;color:var(--muted);text-decoration:none"><i class="fas fa-arrow-up"></i> Top</a></div>
 <div class="card-b">
-<ol class="guide-steps"><li>On the Masterlist, click <i class="fas fa-edit"></i> <strong>Edit</strong>.</li><li>You can update the <strong>status</strong>, <strong>truck plate</strong> (while the request is Allocated or In Transit), <strong>Revised Qty</strong>, milestone times, foul trip details, <strong>attachments</strong> (e.g. proof of delivery) and the <strong>manifest</strong>.</li><li>Greyed-out fields (account, department, ports, MAWBs, Initial / Final Call and Customs Cleared times) belong to the requester and cannot be changed by vendors. A vendor also cannot move a request back to <strong>Pending</strong>.</li><li><strong>Truck Type:</strong> changing it on one request changes it for the whole trip. After a driver / fleet account is assigned it is locked &mdash; remove the driver first, then change it.</li><li>Changing a request to <strong>Foul Trip</strong> or <strong>Cancelled</strong> sends a Google Chat alert to the SP PH operations team.</li></ol>
+<ol class="guide-steps"><li>On the Masterlist, click <i class="fas fa-edit"></i> <strong>Edit</strong>.</li><li>You can update the <strong>status</strong>, <strong>truck plate</strong> (while the request is Allocated or In Transit &mdash; picking a plate gives the trip to that truck&rsquo;s <strong>Driver / Fleet account</strong>, so it shows in the driver&rsquo;s scanning app, and the trip stays <strong>Allocated</strong> until the driver taps Depart; without a Final Call the driver is kept as planned; a truck without a Driver / Fleet account cannot be picked until one is created on Fleet Management), <strong>Revised Qty</strong>, milestone times, foul trip details, <strong>attachments</strong> (e.g. proof of delivery) and the <strong>manifest</strong>.</li><li>Greyed-out fields (account, department, ports, MAWBs, Initial / Final Call and Customs Cleared times) belong to the requester and cannot be changed by vendors. A vendor also cannot move a request back to <strong>Pending</strong>.</li><li><strong>Truck Type:</strong> changing it on one request changes it for the whole trip. After a driver / fleet account is assigned it is locked &mdash; remove the driver first, then change it.</li><li>Changing a request to <strong>Foul Trip</strong> or <strong>Cancelled</strong> sends a Google Chat alert to the SP PH operations team.</li></ol>
 <div class="guide-tip"><i class="fas fa-lightbulb"></i> Most milestone times are filled in automatically by the driver's scanning app &mdash; you rarely need to type them.</div>
 <div class="g-shots"><figure class="g-shot"><a href="/guide/v06-edit.jpg?v=20261201" target="_blank" rel="noopener" title="Open full size"><img src="/guide/v06-edit.jpg?v=20261201" alt="Edit  greyed-out fields are locked for vendors." loading="lazy"></a><figcaption><i class="fas fa-image"></i> Edit &mdash; greyed-out fields are locked for vendors.</figcaption></figure></div>
 </div></div>
@@ -815,7 +822,7 @@ body.scan-mode .layout{display:none}
 <div class="card" style="margin-bottom:16px;scroll-margin-top:90px" data-gid="gd-signin">
 <div class="card-h"><h3><i class="fas fa-right-to-bracket"></i> 1. Sign in</h3><a href="javascript:void(0)" onclick="return guideJump(this,'top')" style="font-size:12px;color:var(--muted);text-decoration:none"><i class="fas fa-arrow-up"></i> Top</a></div>
 <div class="card-b">
-<ol class="guide-steps"><li>Open the app link on your phone (it ends in <strong>#/scan</strong>) &mdash; or tap <strong>Scanning App</strong> in the menu.</li><li>Type the <strong>username</strong> and <strong>password</strong> your company gave you and tap <strong>Sign in</strong>. You stay signed in on this phone for 30 days. The first time you sign in, your app account is switched to <strong>Driver/Fleet</strong> for you, so you do not need to ask anyone for access.</li><li><strong>My trips</strong> lists the trips given to you. Tap <strong>Open trip</strong>.</li><li><strong>Allow location</strong> when the phone asks. Each step (Arrived at pickup, pickup scan, End loading, Arrived at destination, unloading scan, Finish) saves where you are (lat/long and address) with its time, and your photos get a location stamp. If location is off or refused, the step still works but shows <em>Location not captured</em> &mdash; turn on Location / GPS and allow it for this site.</li></ol>
+<ol class="guide-steps"><li>Open the app link on your phone (it ends in <strong>#/scan</strong>) &mdash; or tap <strong>Scanning App</strong> in the menu.</li><li>Type the <strong>username</strong> and <strong>password</strong> your company gave you and tap <strong>Sign in</strong>. You stay signed in on this phone for 30 days. The first time you sign in, your app account is switched to <strong>Driver/Fleet</strong> for you, so you do not need to ask anyone for access.</li><li><strong>My trips</strong> lists the trips given to you. Each trip shows its <strong>Final call</strong> and, for every drop, the request #, destination, <strong>Account</strong>, <strong>Department</strong>, <strong>International MAWB</strong>, <strong>Domestic MAWB</strong> and <strong>FID</strong> &mdash; check them against your paperwork so you start the right trip (trips with more than 3 drops: tap <strong>Show more drop(s)</strong>). Then tap <strong>Open trip</strong>.</li><li><strong>Allow location</strong> when the phone asks. Each step (Arrived at pickup, pickup scan, End loading, Arrived at destination, unloading scan, Finish) saves where you are (lat/long and address) with its time, and your photos get a location stamp. If location is off or refused, the step still works but shows <em>Location not captured</em> &mdash; turn on Location / GPS and allow it for this site.</li></ol>
 <div class="g-shots"><figure class="g-shot g-pair"><a href="/guide/d01-signin.jpg?v=20261201" target="_blank" rel="noopener" title="Open full size"><img src="/guide/d01-signin.jpg?v=20261201" alt="Sign in, then open your trip from My trips." loading="lazy"></a><figcaption><i class="fas fa-image"></i> Sign in, then open your trip from <strong>My trips</strong>.</figcaption></figure></div>
 </div></div>
 <div class="card" style="margin-bottom:16px;scroll-margin-top:90px" data-gid="gd-steps">
@@ -852,7 +859,7 @@ body.scan-mode .layout{display:none}
 <div class="card" style="margin-bottom:16px;scroll-margin-top:90px" data-gid="gd-help">
 <div class="card-h"><h3><i class="fas fa-life-ring"></i> 7. Problems and fixes</h3><a href="javascript:void(0)" onclick="return guideJump(this,'top')" style="font-size:12px;color:var(--muted);text-decoration:none"><i class="fas fa-arrow-up"></i> Top</a></div>
 <div class="card-b">
-<ol class="guide-steps"><li><strong>Cannot sign in</strong> &mdash; check the username and password with your vendor; the account may have been switched off.</li><li><strong>No trip in My trips</strong> &mdash; your vendor has not assigned you yet.</li><li><strong>A step is locked</strong> &mdash; finish the step shown in the lock message first.</li><li><strong>No End pickup scan / End Unloading Scan button</strong> &mdash; you are not signed in as this trip&rsquo;s driver (for example on a helper phone opened from the QR code). End the scan on the phone signed in with the trip&rsquo;s account.</li><li><strong>Camera does not open</strong> &mdash; allow camera access for this site in your phone browser and close any other app using the camera (such as the device's own scanner app), then try again. On a scanner device (e.g. Kaicom), you can skip the camera and just press the scan key. You can always type the bag ID.</li><li><strong>Picture is blurry / camera does not pick up a barcode</strong> &mdash; move the phone a little further from the label (most phone cameras cannot focus closer than about 10 cm), keep it still for a second, and wipe the camera lens. If the phone has several back cameras, pick another one from the <strong>Camera</strong> list under the picture. Tap <strong>Light</strong> if it is dark. Crumpled or torn labels: type the bag ID instead.</li><li><strong>Scan key does nothing</strong> &mdash; make sure the camera is stopped (the button shows <strong>Scan with camera</strong>). If it still does not read, close the browser tab, reopen the app link and try again.</li><li><strong>Red or amber + siren on a bag</strong> &mdash; read the message: red at pickup = not on the manifest (confirm it as an override bag if it should go on the truck); red at unloading = the bag was not loaded for this drop (the message says which drop it belongs to); amber = already scanned (no action needed).</li><li><strong>&ldquo;Location not captured&rdquo;</strong> &mdash; turn on Location / GPS on the phone and allow <strong>Location</strong> for this site in the browser. The step is still recorded; only the location is missing.</li><li><strong>End Unloading Scan will not confirm</strong> &mdash; bags were scanned at pickup but none at unloading: type the <strong>Unloading bag count</strong> in the box marked <em>required</em>.</li><li><strong>A photo stays in the list after Upload all</strong> &mdash; the request would pass 25&nbsp;MB of files. Remove some photos (or ask the office to remove files) and try again.</li></ol>
+<ol class="guide-steps"><li><strong>Cannot sign in</strong> &mdash; check the username and password with your vendor; the account may have been switched off.</li><li><strong>No trip in My trips</strong> &mdash; your vendor has not assigned you yet, or the trip has no Final Call yet (it appears once the Final Call is set).</li><li><strong>A step is locked</strong> &mdash; finish the step shown in the lock message first.</li><li><strong>No End pickup scan / End Unloading Scan button</strong> &mdash; you are not signed in as this trip&rsquo;s driver (for example on a helper phone opened from the QR code). End the scan on the phone signed in with the trip&rsquo;s account.</li><li><strong>Camera does not open</strong> &mdash; allow camera access for this site in your phone browser and close any other app using the camera (such as the device's own scanner app), then try again. On a scanner device (e.g. Kaicom), you can skip the camera and just press the scan key. You can always type the bag ID.</li><li><strong>Picture is blurry / camera does not pick up a barcode</strong> &mdash; move the phone a little further from the label (most phone cameras cannot focus closer than about 10 cm), keep it still for a second, and wipe the camera lens. If the phone has several back cameras, pick another one from the <strong>Camera</strong> list under the picture. Tap <strong>Light</strong> if it is dark. Crumpled or torn labels: type the bag ID instead.</li><li><strong>Scan key does nothing</strong> &mdash; make sure the camera is stopped (the button shows <strong>Scan with camera</strong>). If it still does not read, close the browser tab, reopen the app link and try again.</li><li><strong>Red or amber + siren on a bag</strong> &mdash; read the message: red at pickup = not on the manifest (confirm it as an override bag if it should go on the truck); red at unloading = the bag was not loaded for this drop (the message says which drop it belongs to); amber = already scanned (no action needed).</li><li><strong>&ldquo;Location not captured&rdquo;</strong> &mdash; turn on Location / GPS on the phone and allow <strong>Location</strong> for this site in the browser. The step is still recorded; only the location is missing.</li><li><strong>End Unloading Scan will not confirm</strong> &mdash; bags were scanned at pickup but none at unloading: type the <strong>Unloading bag count</strong> in the box marked <em>required</em>.</li><li><strong>A photo stays in the list after Upload all</strong> &mdash; the request would pass 25&nbsp;MB of files. Remove some photos (or ask the office to remove files) and try again.</li></ol>
 </div></div>
 </div>
 </section>
@@ -2253,7 +2260,10 @@ async function saveReqForm(id){
       try{
         const ares=await fetch('/api/trips/'+encodeURIComponent(editCtx.tripKey)+'/assign-truck',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({truck_id:+ps.value})});
         if(!ares.ok){throw new Error(await apiErr(ares))}
-        if(body.status_id===2)body.status_id=3;
+        // The truck's driver gets the trip (it stays Allocated until the driver taps Depart).
+        const out=await ares.json().catch(()=>({}));
+        editPlateNote=out.planned?'Truck '+(out.plate_number||'')+' saved as planned - its driver gets the trip when the Final Call is set'
+          :(out.driver_account_id?'Trip sent to the driver of '+(out.plate_number||'the truck')+' in the scanning app':'');
       }catch(e){return {error:'Truck plate change failed: '+e.message}}
     }
   }
@@ -2264,10 +2274,12 @@ async function saveReqForm(id){
   }catch(e){return {error:(e&&e.message)||'Failed to save'}}
 }
 
+let editPlateNote='';
 async function saveReq(id){
+  editPlateNote='';
   const s=await saveReqForm(id);
   if(!s.ok){toast(s.error||'Failed to save','error');return}
-  toast('Request updated');closeM();loadML();loadDash();
+  toast('Request updated'+(editPlateNote?' - '+editPlateNote:''));editPlateNote='';closeM();loadML();loadDash();
 }
 
 async function delReq(id){if(!confirm('Delete this request?'))return;try{const res=await fetch('/api/requests/'+id,{method:'DELETE'});if(!res.ok){const e=await res.json().catch(()=>({}));toast(e.detail||'Failed to delete','error');return}toast('Deleted');loadML()}catch(e){toast('Failed','error')}}
@@ -4988,6 +5000,19 @@ function scanHome(){
   if(!scanTok()){renderScanLogin();return}
   renderScanTrips();
 }
+/* My trips: each drop's account, department, MAWBs and FID, so the driver starts the right trip. */
+function scTripDrops(t){
+  const rs=(t.requests||[]).slice();
+  if(!rs.length)return '';
+  const one=r=>{
+    const f=(k,v)=>v?'<span class="k">'+k+'</span><b>'+esc(v)+'</b>':'';
+    return '<div class="sc-tdrop"><div class="h">Drop '+esc(r.drop_no||r.drop_sequence||'-')+(r.request_number?' <span>('+esc(r.request_number)+')</span>':'')+(r.destination_port_name?' &rarr; '+esc(r.destination_port_name):'')+'</div>'+
+      '<div class="g">'+f('Account',r.account_name||'-')+f('Department',r.department_name||'-')+f('Intl MAWB',r.international_mawb||'-')+f('Dom MAWB',r.domestic_mawb||'-')+f('FID',r.fid||'-')+'</div></div>';
+  };
+  const head=rs.slice(0,3).map(one).join('');
+  const rest=rs.slice(3);
+  return '<div class="sc-tdrops">'+head+(rest.length?'<details class="sc-tmore"><summary>Show '+rest.length+' more drop(s)</summary>'+rest.map(one).join('')+'</details>':'')+'</div>';
+}
 function scTripStage(t){
   const rs=t.requests||[],f=rs[0]||{};
   if(!t.in_progress)return 'Not started';
@@ -5031,8 +5056,9 @@ async function renderScanTrips(){
     body+='<div class="sc-card'+(t.locked?' sc-locked':'')+'"><div class="sc-step" style="border:0;padding:0">'+
       '<div class="sc-dot '+(prog?'now':'')+'"><i class="fas fa-'+(t.locked?'lock':prog?'truck':'route')+'"></i></div>'+
       '<div class="sc-body"><div class="t">'+esc(t.trip_id)+' <span class="sc-badge '+(t.status_id===3?'b':'y')+'">'+(t.status_id===3?'In Transit':'Allocated')+'</span>'+(prog?' <span class="sc-badge g">In progress</span>':'')+'</div>'+
-      '<div class="s">'+(t.total_drops||(t.requests||[]).length)+' drop(s)'+(t.delivered_drops?' &middot; '+t.delivered_drops+' delivered':'')+(t.final_call_datetime?' &middot; Final call '+esc(fmtD(t.final_call_datetime))+'':'')+'</div>'+
-      '<div class="s">'+esc(scTripStage(t))+'</div></div></div>'+
+      '<div class="sc-fc'+(t.final_call_datetime?'':' none')+'"><i class="fas fa-phone"></i> '+(t.final_call_datetime?'Final call <strong>'+esc(fmtD(t.final_call_datetime))+'</strong>':'No Final Call yet')+'</div>'+
+      '<div class="s">'+(t.total_drops||(t.requests||[]).length)+' drop(s)'+(t.delivered_drops?' &middot; '+t.delivered_drops+' delivered':'')+' &middot; '+esc(scTripStage(t))+'</div></div></div>'+
+      scTripDrops(t)+
       (t.locked
         ?'<button class="sc-btn sec" disabled><i class="fas fa-lock"></i> Finish '+esc(t.locked_by||'the current trip')+' first</button>'
         :'<button class="sc-btn" onclick="scanOpenTrip('+i+')"><i class="fas fa-route"></i> '+(prog?'Continue trip':'Open trip')+'</button>')+

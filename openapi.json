@@ -2373,6 +2373,7 @@
     "/api/trips/{trip_id}/assign-truck": {
       "post": {
         "summary": "Assign Trip Truck",
+        "description": "Truck plate # picked on the Masterlist Edit window. An Allocated trip gets the truck's\nDriver / Fleet account as its driver (so the trip shows in that driver's scanning app) and\nstays Allocated - only the driver's Depart makes it In Transit. Without a Final Call the\ndriver is kept as planned, like on Vendor Truck Assignment. A trip already on the road can\nonly change truck when it has no driver account (older trips).",
         "operationId": "assign_trip_truck_api_trips__trip_id__assign_truck_post",
         "parameters": [
           {
