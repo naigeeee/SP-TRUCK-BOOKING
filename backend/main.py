@@ -326,6 +326,49 @@ def _trip_letter(seq):
         return chr(64 + seq)
     return "A"
 
+def trip_stop_letters(rows):
+    """Trip letter of each request, by stop: drops next to each other (in drop order) that go
+    to the same destination port are one stop in the scanning app and share one letter.
+    3 requests, the first two to the same port -> A, A, B. Returns {request id: letter}."""
+    out, n, prev = {}, 0, object()
+    for r in sorted(rows, key=lambda x: (x.get("drop_sequence") is None, x.get("drop_sequence") or 0, x.get("id") or 0)):
+        dest = r.get("destination_port_id")
+        if not (dest and dest == prev):
+            n += 1
+        prev = dest
+        out[r.get("id")] = _trip_letter(n)
+    return out
+
+def reletter_trip(base):
+    """Give an open trip's requests their stop letters (see trip_stop_letters). A trip that is
+    completely finished keeps the IDs it had. Returns how many requests changed."""
+    if not base or str(base).startswith("req-"):
+        return 0
+    if LOCAL_MODE:
+        rows = [r for r in _store["truck_requests"] if r.get("trip_id") and trip_base(r["trip_id"]) == base
+                and r.get("drop_sequence") is not None and r.get("status_id") != 1]
+    else:
+        rows = [r for r in db_q("""SELECT id, trip_id, drop_sequence, destination_port_id, status_id FROM truck_requests
+                WHERE status_id<>1 AND drop_sequence IS NOT NULL AND (trip_id=%s OR trip_id LIKE %s)""", (base, base + "-_"))
+                if trip_base(r.get("trip_id")) == base]
+    if not rows or not any(r.get("status_id") in (2, 3, 6) for r in rows):
+        return 0
+    # Cancelled / Foul Trip requests are not on the route any more: they keep their ID and
+    # do not split or join stops.
+    rows = [r for r in rows if r.get("status_id") not in (5, 7)]
+    letters = trip_stop_letters(rows)
+    changed = 0
+    for r in rows:
+        want = f"{base}-{letters[r['id']]}"
+        if r.get("trip_id") == want:
+            continue
+        changed += 1
+        if LOCAL_MODE:
+            r["trip_id"] = want
+        else:
+            db_x("UPDATE truck_requests SET trip_id=%s WHERE id=%s", (want, r["id"]))
+    return changed
+
 def trip_base(tid):
     """Shared base of a trip id ('ABC-00001-A' -> 'ABC-00001'); groups a batch."""
     if not tid:
@@ -492,6 +535,8 @@ def freeze_trip_ids_on_truck(truck_id):
             if x.get("trip_id") and x.get("drop_sequence"):
                 base = x["trip_id"].rsplit("-", 1)[0]
                 x["trip_id"] = f"{base}-{_trip_letter(x.get('drop_sequence'))}"
+        for b in {trip_base(x.get("trip_id")) for x in active if x.get("trip_id")}:
+            reletter_trip(b)
         return
     active = db_q("""SELECT id, request_number, status_id, drop_sequence, trip_id,
         assigned_truck_id, account_id FROM truck_requests
@@ -506,6 +551,8 @@ def freeze_trip_ids_on_truck(truck_id):
         x["trip_id"] = tid
         if tid and tid != orig:
             db_x("UPDATE truck_requests SET trip_id=%s WHERE id=%s", (tid, x["id"]))
+    for b in {trip_base(x.get("trip_id")) for x in active if x.get("trip_id")}:
+        reletter_trip(b)
 
 # Trip numbering: a trip is a batch of requests sharing the base of the trip id
 # ('ACTS-000078-A' -> 'ACTS-000078'). Drop numbers inside a batch are always 1..n
@@ -555,8 +602,8 @@ def apply_trip_order(base, ordered):
     changed = 0
     for i, row in enumerate(ordered, start=1):
         seq, tid = i, f"{base}-{_trip_letter(i)}"
-        if row.get("drop_sequence") == seq and row.get("trip_id") == tid:
-            continue
+        if row.get("drop_sequence") == seq and trip_base(row.get("trip_id")) == base:
+            continue   # number already right; the letter is set by stop below
         changed += 1
         if LOCAL_MODE:
             src = next((x for x in _store["truck_requests"] if x["id"] == row["id"]), None)
@@ -570,6 +617,8 @@ def apply_trip_order(base, ordered):
             if not row.get("assigned_truck_id"):
                 db_x("UPDATE truck_requests SET estimated_cost=%s WHERE id=%s",
                      (_trip_estimated_cost(row, seq, ordered[0].get("destination_port_id")), row["id"]))
+    # Trip letters by stop (same destination back to back share one letter).
+    changed += reletter_trip(base)
     return changed
 
 def resequence_trip(base, ordered=None):
@@ -1113,6 +1162,13 @@ def normalise_trip_drop_numbers():
     for base, rs in groups.items():
         rs.sort(key=lambda r: (r.get("drop_sequence") or 0, r.get("id") or 0))
         want = [(i + 1, f"{base}-{_trip_letter(i + 1)}") for i in range(len(rs))]
+        if any(r.get("status_id") in (2, 3, 6) for r in rs):
+            # Open trip: letters by stop (same destination back to back share a letter);
+            # Cancelled / Foul Trip members keep theirs.
+            live = [dict(r, drop_sequence=w[0]) for r, w in zip(rs, want) if r.get("status_id") not in (5, 7)]
+            stop = trip_stop_letters(live)
+            want = [(w[0], f"{base}-{stop[r['id']]}" if r["id"] in stop else r.get("trip_id"))
+                    for r, w in zip(rs, want)]
         if [(r.get("drop_sequence"), r.get("trip_id")) for r in rs] == want:
             continue
         fixed += 1
@@ -1151,6 +1207,50 @@ def _startup_normalise_drops():
     except Exception as e:
         print(f"[startup] missing-driver repair skipped: {e}")
 
+    try:
+        out = repair_stale_trip_data()
+        if out["wrong_vendor"] or out["pending"]:
+            print(f"[startup] removed drivers of another vendor from {out['wrong_vendor']}; "
+                  f"cleared old trip data from {len(out['pending'])} Pending request(s)")
+    except Exception as e:
+        print(f"[startup] stale trip data repair skipped: {e}")
+
+def repair_stale_trip_data():
+    """Requests sent back to Pending used to keep their driver, scan links and times. When
+    they were allocated again (to another vendor) the old driver still had them - ACTS-00266
+    showed in an 11ELEVEN driver's app. (1) Pending requests lose any such leftovers. (2) An
+    Allocated trip whose driver belongs to another vendor than the trip loses that driver (and
+    a truck of that other vendor) - it goes back to Vendor Truck Assignment for its own vendor.
+    Trips already on the road are left alone. Idempotent."""
+    if LOCAL_MODE:
+        allr = [row2d(x) for x in _store["truck_requests"] if x.get("status_id") in (1, 2)]
+    else:
+        allr = db_q("SELECT * FROM truck_requests WHERE status_id IN (1,2)")
+    pend = [r for r in allr if r.get("status_id") == 1 and any(r.get(k) for k in TRIP_EXEC_FIELDS)]
+    _clear_trip_exec(pend, "system: stale trip data")
+    groups = {}
+    for r in allr:
+        if r.get("status_id") == 2 and r.get("driver_account_id") and r.get("vendor_id"):
+            groups.setdefault(_trip_key_of(r), []).append(r)
+    wrong = []
+    for base, rs in groups.items():
+        dvid = (_driver_row(rs[0]["driver_account_id"]) or {}).get("vendor_id")
+        if dvid is None or all(r.get("vendor_id") == dvid for r in rs):
+            continue
+        rows = [r for r in _rows_for_base(base) if r.get("status_id") == 2] or rs
+        order = [r["id"] for r in _ordered(rows)]
+        _clear_trip_exec(rows, "system: driver of another vendor")
+        tids = {r.get("assigned_truck_id") for r in rows if r.get("assigned_truck_id")}
+        if tids:
+            _free_truck_assignment([r["id"] for r in rows], "system: driver of another vendor")
+            _restore_drop_order(order)
+        if LOCAL_MODE:
+            _store["scan_pickup"] = [s for s in _store["scan_pickup"] if s.get("trip_base") != base]
+        else:
+            db_x("DELETE FROM scan_pickup_items WHERE trip_base=%s", (base,))
+        wrong.append(base)
+    return {"wrong_vendor": wrong, "pending": [r["id"] for r in pend]}
+
 REPAIR_DRIVER_DAYS = 30
 
 def repair_trips_missing_driver():
@@ -1184,6 +1284,9 @@ def repair_trips_missing_driver():
         did = _truck_driver_account(trucks.pop())
         if not did:
             continue
+        dvid = (_driver_row(did) or {}).get("vendor_id")
+        if dvid is not None and any(r.get("vendor_id") and r.get("vendor_id") != dvid for r in rs):
+            continue   # never give a trip to another vendor's driver
         if _pickup_scans(base):
             continue
         pk = next((r.get("pickup_scan_key") for r in rs if r.get("pickup_scan_key")), None) or secrets.token_hex(16)
@@ -2145,8 +2248,12 @@ def _update_truck_core(tid, body, request):
                 if "status" in body and old_status == "assigned" and body.get("status") != "assigned":
                     pending_id = next((s["id"] for s in _store["truck_statuses"] if s["name"] == "Pending"), None)
                     if pending_id:
+                        # Only Allocated requests the driver has not started go back to Pending
+                        # (never trips on the road or finished ones), and without their driver.
                         for r in _store["truck_requests"]:
-                            if r.get("assigned_truck_id") == tid:
+                            if r.get("assigned_truck_id") == tid and r.get("status_id") == 2 \
+                                    and not any(r.get(m) for m in MILESTONE_FIELDS) and not r.get("pickup_scan_closed_at"):
+                                _clear_trip_exec([row2d(r)], request.headers.get("X-Forwarded-Email", "") or None)
                                 r["status_id"] = pending_id
                                 r["assigned_truck_id"] = None
                                 r["updated_by"] = request.headers.get("X-Forwarded-Email", "")
@@ -2168,8 +2275,14 @@ def _update_truck_core(tid, body, request):
         pending_st = db_1("SELECT id FROM truck_statuses WHERE name='Pending'")
         if pending_st:
             email = request.headers.get("X-Forwarded-Email", "")
-            db_x("UPDATE truck_requests SET status_id=%s, assigned_truck_id=NULL, updated_by=%s, updated_at=NOW() WHERE assigned_truck_id=%s",
-                 (pending_st["id"], email, tid))
+            # Only Allocated requests the driver has not started go back to Pending (never trips
+            # on the road or finished ones), and without their driver / scan links.
+            back = [r for r in db_q("SELECT * FROM truck_requests WHERE assigned_truck_id=%s AND status_id=2", (tid,))
+                    if not any(r.get(m) for m in MILESTONE_FIELDS) and not r.get("pickup_scan_closed_at")]
+            _clear_trip_exec(back, email or None)
+            for r in back:
+                db_x("UPDATE truck_requests SET status_id=%s, assigned_truck_id=NULL, updated_by=%s, updated_at=NOW() WHERE id=%s",
+                     (pending_st["id"], email, r["id"]))
             db_i("""INSERT INTO pending_allocations (truck_request_id, suggestion_reason)
                 SELECT tr.id, 'Reverted to pending' FROM truck_requests tr
                 WHERE tr.status_id=%s AND NOT EXISTS (
@@ -3921,7 +4034,10 @@ async def _update_request_core(rid: int, request: Request):
               "revised_qty_src")
     new_status = body.get("status_id")
     if new_status == 4:
-        validate_delivered_chronology(body)
+        # Milestones the page did not send (unchanged ones) are taken from the request itself.
+        _curm = (row2d(next((x for x in _store["truck_requests"] if x["id"] == rid), None)) if LOCAL_MODE
+                 else db_1("SELECT " + ",".join(MILESTONE_FIELDS) + " FROM truck_requests WHERE id=%s", (rid,))) or {}
+        validate_delivered_chronology({f: (body[f] if f in body else _curm.get(f)) for f in MILESTONE_FIELDS})
     # Foul Trip Count Confirmation: compulsory (1 or 2) the moment a request becomes a
     # Foul Trip, and any count that is supplied at any time must be 1 or 2.
     if "foul_trip_count" in body:
@@ -3936,6 +4052,21 @@ async def _update_request_core(rid: int, request: Request):
             if cnt_val not in (1, 2):
                 raise HTTPException(400, "Foul Trip Count Confirmation must be 1 or 2")
             body["foul_trip_count"] = cnt_val
+    if new_status == 1:
+        # Back to Pending: the request leaves its trip completely. Nothing of the old trip may
+        # stay on it - a driver left behind would see the request in their scanning app again
+        # when it is allocated to another vendor (e.g. ACTS-00266 in an 11ELEVEN driver's app).
+        _cur = (row2d(next((x for x in _store["truck_requests"] if x["id"] == rid), None)) if LOCAL_MODE
+                else db_1("SELECT * FROM truck_requests WHERE id=%s", (rid,)))
+        if _cur and _cur.get("status_id") not in (None, 1):
+            validate_status_transition(_cur.get("status_id"), 1)
+            started = [MILESTONE_LABEL[m] for m in MILESTONE_FIELDS if _cur.get(m)]
+            if started or _cur.get("pickup_scan_closed_at"):
+                raise HTTPException(400, f"The driver has already started this trip ({started[0] if started else 'pickup scan ended'})"
+                                         " - remove the driver first (Remove driver on the Masterlist), then set it back to Pending")
+            for m in MILESTONE_FIELDS:
+                body.pop(m, None)
+            _clear_trip_exec([_cur], (request.headers.get("X-Forwarded-Email", "") or None))
     foul_touched = any(k in body for k in ("foul_trip_date", "foul_trip_reason", "foul_trip_count"))
     cur_row = None
     if new_status in (5, 7) or foul_touched:
@@ -4048,6 +4179,8 @@ async def _update_request_core(rid: int, request: Request):
                 if reset_approval:
                     r["foul_trip_approved_by"] = None
                     r["foul_trip_approved_at"] = None
+                if any(k in body for k in ("destination_port_id", "status_id", "drop_sequence")) and r.get("trip_id"):
+                    reletter_trip(trip_base(r["trip_id"]))   # stops may have split / joined
                 return row2d(r)
         raise HTTPException(404, "Not found")
     sets, params = [], []
@@ -4135,6 +4268,10 @@ async def _update_request_core(rid: int, request: Request):
                 recalculate_trip_rates(req["assigned_truck_id"])
         else:
             db_x("UPDATE truck_requests SET actual_cost=0 WHERE id=%s", (rid,))
+    if any(k in body for k in ("destination_port_id", "status_id", "drop_sequence")):
+        _tr = db_1("SELECT trip_id FROM truck_requests WHERE id=%s", (rid,)) or {}
+        if _tr.get("trip_id"):
+            reletter_trip(trip_base(_tr["trip_id"]))   # stops may have split / joined
     return db_1("SELECT * FROM truck_requests WHERE id=%s", (rid,))
 
 # ---------------------------------------------------------------------------
@@ -4565,6 +4702,8 @@ def _allocate_vendor(pid, user, body, vendor_id, consolidate_pa_ids):
         batch_primary = reqs[_first][1].get("destination_port_id") if _first is not None else None
         for i, (p, r) in enumerate(reqs):
             seq = explicit[i]
+            # A new trip starts clean: no driver / scan links / times left from an earlier trip.
+            _clear_trip_exec([row2d(r)], user.get("email", "") or None)
             if tt_override: r["truck_type_id"] = tt_override
             r["vendor_id"] = vendor_id
             r["final_call_datetime"] = final_call
@@ -4578,6 +4717,7 @@ def _allocate_vendor(pid, user, body, vendor_id, consolidate_pa_ids):
             p["is_accepted"] = True
             p["allocated_by"] = email
             p["allocated_at"] = nows()
+        reletter_trip(base)   # same destination back to back -> one letter
         return {"ok": True, "trip_id": base}
     vendor = db_1("SELECT id FROM vendors WHERE id=%s AND is_active=1", (vendor_id,))
     if not vendor: raise HTTPException(400, "Vendor not found")
@@ -4614,12 +4754,15 @@ def _allocate_vendor(pid, user, body, vendor_id, consolidate_pa_ids):
     batch_primary = batch[_first].get("destination_port_id") if _first is not None else None
     for i, p in enumerate(batch):
         seq = explicit[i]
+        # A new trip starts clean: no driver / scan links / times left from an earlier trip.
+        _clear_trip_exec([db_1("SELECT * FROM truck_requests WHERE id=%s", (p["truck_request_id"],))], email or None)
         eff_tt = tt_override if tt_override else p.get("truck_type_id")
         est = price_request(p, vendor_id, eff_tt, batch_primary, drop_seq=seq)[1]
         db_x("""UPDATE truck_requests SET vendor_id=%s, final_call_datetime=%s, status_id=2,
             truck_type_id=%s, drop_sequence=%s, trip_id=%s, estimated_cost=%s, updated_by=%s, updated_at=NOW()
             WHERE id=%s""", (vendor_id, final_call, eff_tt, seq, f"{base}-{_trip_letter(seq)}", est, email, p["truck_request_id"]))
         db_x("UPDATE pending_allocations SET suggested_truck_id=NULL, is_accepted=1, allocated_by=%s, allocated_at=NOW() WHERE id=%s", (email, p["id"]))
+    reletter_trip(base)   # same destination back to back -> one letter
     return {"ok": True, "trip_id": base}
 
 @app.post("/api/pending-allocations/vendor-suggestion")
@@ -6633,6 +6776,29 @@ def _write_fields_raw(row, values, email=None):
     params.append(row["id"])
     db_x(f"UPDATE truck_requests SET {','.join(sets)} WHERE id=%s", tuple(params))
 
+TRIP_EXEC_FIELDS = ("driver_account_id", "planned_driver_account_id", "late_reason", "unloading_remarks", "pickup_remarks",
+                    "pickup_scan_key", "pickup_scan_closed_at", "unload_scan_key", "unload_scan_closed_at",
+                    "pickup_driver_name", "pickup_driver_email", "pickup_manual_count", "unload_manual_count",
+                    "unload_count_ref", "milestone_geo") + tuple(MILESTONE_FIELDS)
+
+def _clear_trip_exec(rows, email=None):
+    """Forget everything a driver did / was given on these requests (driver, scan links,
+    milestones, scan counts, unloading scans) - used when requests leave their trip."""
+    clears = {k: None for k in TRIP_EXEC_FIELDS}
+    rids = []
+    for r in rows:
+        if not r or not r.get("id"):
+            continue
+        if any(r.get(k) for k in TRIP_EXEC_FIELDS) or LOCAL_MODE:
+            _write_fields_raw(dict(r), clears, email)
+        rids.append(r["id"])
+    if not rids:
+        return
+    if LOCAL_MODE:
+        _store["scan_unload"] = [s for s in _store["scan_unload"] if s.get("request_id") not in rids]
+    else:
+        db_x("DELETE FROM scan_unload_items WHERE request_id IN (%s)" % ",".join(["%s"] * len(rids)), tuple(rids))
+
 def _set_milestones(rows, field, email=None):
     """Record `field` (auto-filling any earlier empty milestone with now).
 
@@ -7546,11 +7712,14 @@ def _trip_detail(driver, rows):
 
 def _driver_active_rows(driver):
     if LOCAL_MODE:
-        return [_scan_row_names(row2d(r)) for r in _store["truck_requests"]
+        rows = [_scan_row_names(row2d(r)) for r in _store["truck_requests"]
                 if r.get("driver_account_id") == driver.get("id")
                 and r.get("status_id") in (2, 3)]
-    return db_q(_SCAN_SELECT + " WHERE tr.driver_account_id=%s AND tr.status_id IN (2,3)",
-                (driver.get("id"),))
+    else:
+        rows = db_q(_SCAN_SELECT + " WHERE tr.driver_account_id=%s AND tr.status_id IN (2,3)",
+                    (driver.get("id"),))
+    # Only trips of the driver's own vendor (the trip steps refuse the others anyway).
+    return [r for r in rows if _owned_by_vendor(r, driver.get("vendor_id"))]
 
 def _busy_trip(driver, except_base=None):
     """The trip this driver has started but not finished, other than except_base."""
@@ -7632,12 +7801,44 @@ async def scan_end_loading(base: str, request: Request):
     _set_milestones(rows, "end_loading_datetime", driver.get("username"))
     return _trip_detail(driver, _driver_trip_rows(driver, base))
 
+PICKUP_MILESTONES = ("arrived_pickup_datetime", "start_loading_datetime", "end_loading_datetime")
+
+def _dtk(v):
+    return str(v or "").replace("T", " ")[:19]
+
+def _heal_pickup_times(rows, base, who):
+    """Arrived pickup / Start / End loading happen once per trip and are written on every
+    request of it. A request that lost one (e.g. a Masterlist edit saved from an old screen) or
+    had one typed later than its own arrival at the destination takes the trip's recorded time
+    again, so the driver is never stuck (11ELEVEN-00174 could not Depart; CORE-00147 could not
+    finish its last drop). Returns how many requests were corrected."""
+    trip = _rows_for_base(base) or rows
+    fixed = 0
+    for r in rows:
+        vals = {}
+        for f in PICKUP_MILESTONES:
+            known = sorted(_dtk(x.get(f)) for x in trip if x.get(f) and x.get("id") != r.get("id"))
+            if not known:
+                continue
+            ref = known[0]
+            cur = _dtk(r.get(f))
+            arr = _dtk(r.get("arrived_dest_datetime"))
+            if not cur or (arr and cur > arr and ref <= arr):
+                vals[f] = ref
+        if vals:
+            _write_fields(r, vals, who)
+            fixed += 1
+    return fixed
+
 @app.post("/api/scan/trips/{base}/depart")
 async def scan_depart(base: str, request: Request):
     driver = get_driver(request)
     rows = [r for r in _driver_trip_rows(driver, base) if r.get("status_id") == 2]
     if not rows:
         raise HTTPException(400, "This trip has already left")
+    if any(r.get("end_loading_datetime") for r in rows):
+        # End Loading was tapped for the trip: requests that lost the time get it back.
+        _heal_pickup_times(rows, base, driver.get("username"))
     missing = [r for r in rows if not r.get("end_loading_datetime")]
     if missing:
         raise HTTPException(400, "Complete Step 3 (End Loading) before setting off")
@@ -7699,10 +7900,15 @@ async def scan_finish(rid: int, request: Request):
         return {"ok": True, "status_id": 4}
     if target.get("status_id") not in (2, 3):
         raise HTTPException(400, "This drop is already finished")
-    if target.get("end_unloading_datetime"):
-        return {"ok": True, "status_id": target.get("status_id")}
     _check_drop_turn(rows, target)
-    stop = [x for x in _stop_of(rows, target) if not x.get("end_unloading_datetime")]
+    # Every open drop of the stop is finished together - also one that already carries an
+    # End Unloading time (e.g. typed on the Masterlist) but is not Delivered yet. Skipping
+    # those left CORE-00147 with a drop that could never be finished.
+    stop = list(_stop_of(rows, target))
+    if _heal_pickup_times(stop, _trip_key_of(target), driver.get("username")):
+        rows = _driver_trip_rows(driver, _trip_key_of(base_row))
+        ids = {x.get("id") for x in stop}
+        stop = [x for x in rows if x.get("id") in ids]
     for x in stop:
         if not x.get("arrived_dest_datetime"):
             raise HTTPException(400, "Tap Arrived at destination for this drop first")
@@ -7719,15 +7925,28 @@ async def scan_finish(rid: int, request: Request):
     # Check every drop of the stop first, then finish them all (one tap for the stop).
     plan = []
     for x in stop:
-        vals = {"end_unloading_datetime": now, "status_id": 4}
-        if remarks:
-            vals["unloading_remarks"] = remarks
-        if not x.get("start_unloading_datetime"):
-            # Nothing was scanned at this drop, so no bag stamped Start Unloading.
-            vals["start_unloading_datetime"] = now
-        body = {f: x.get(f) for f in MILESTONE_FIELDS}
-        body.update({k: v for k, v in vals.items() if k in MILESTONE_FIELDS})
-        validate_delivered_chronology(body)
+        # An End Unloading time already recorded for the drop is kept - unless it does not fit
+        # the drop's timeline (e.g. typed without seconds, just before the arrival); then the
+        # time of this tap is used, as for any other drop.
+        err = None
+        for end_at in ([_dtk(x.get("end_unloading_datetime")), now] if x.get("end_unloading_datetime") else [now]):
+            vals = {"end_unloading_datetime": end_at, "status_id": 4}
+            if remarks:
+                vals["unloading_remarks"] = remarks
+            if not x.get("start_unloading_datetime"):
+                # Nothing was scanned at this drop, so no bag stamped Start Unloading.
+                vals["start_unloading_datetime"] = end_at
+            body = {f: x.get(f) for f in MILESTONE_FIELDS}
+            body.update({k: v for k, v in vals.items() if k in MILESTONE_FIELDS})
+            try:
+                validate_delivered_chronology(body)
+                err = None
+                break
+            except HTTPException as e:
+                err = e
+        if err is not None:
+            raise HTTPException(400, f"{x.get('request_number') or 'This drop'}: {err.detail}. "
+                                     "Ask the operations team to correct the times on the Masterlist, then tap Finish again.")
         plan.append((x, vals))
     for x, vals in plan:
         _write_fields(x, vals, driver.get("username"))
@@ -8450,6 +8669,15 @@ def _restore_drop_order(ordered_ids):
             cur = db_1("SELECT trip_id FROM truck_requests WHERE id=%s", (rid,)) or {}
             db_x("UPDATE truck_requests SET drop_sequence=%s, trip_id=%s WHERE id=%s",
                  (i + 1, _relettered(cur.get("trip_id"), i + 1), rid))
+    # ...then letters by stop (same destination back to back share a letter).
+    bases = set()
+    for rid in ordered_ids:
+        row = (next((x for x in _store["truck_requests"] if x["id"] == rid), None) if LOCAL_MODE
+               else db_1("SELECT trip_id FROM truck_requests WHERE id=%s", (rid,)))
+        if row and row.get("trip_id"):
+            bases.add(trip_base(row["trip_id"]))
+    for b in bases:
+        reletter_trip(b)
 
 FINAL_CALL_PAGE = "vendor-trucks"
 
@@ -8609,9 +8837,9 @@ async def switch_trip_vendor(base: str, request: Request):
     new_base = f"{trip_prefix_for_vendor(new_vid)}-{next_seq_string('trip', width0=5)}"
     who = u.get("email", "")
     tt_id = next((r.get("truck_type_id") for r in rows if r.get("truck_type_id")), None)
+    letters = trip_stop_letters(rows)   # same destination back to back share a letter
     for i, r in enumerate(rows):
-        seq = r.get("drop_sequence") or (i + 1)
-        _write_fields(r, {"vendor_id": new_vid, "trip_id": f"{new_base}-{_trip_letter(seq)}",
+        _write_fields(r, {"vendor_id": new_vid, "trip_id": f"{new_base}-{letters[r['id']]}",
                           "planned_driver_account_id": None}, who)
     _reprice_trip(rows, new_vid, tt_id, who)
     _log_trip_change(rows, "vendor", old_base, new_base, _vendor_name(old_vid), ven.get("name"), reason, who)

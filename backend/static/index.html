@@ -640,7 +640,7 @@ body.scan-mode .layout{display:none}
 <div class="card-h"><h3><i class="fas fa-clock"></i> 5. Allocating requests to vendors</h3><a href="javascript:void(0)" onclick="return guideJump(this,'top')" style="font-size:12px;color:var(--muted);text-decoration:none"><i class="fas fa-arrow-up"></i> Top</a></div>
 <div class="card-b">
 <ol class="guide-steps"><li>Open <strong>Pending Allocation to Vendors</strong>. The short <strong>How this page works</strong> box at the top repeats these steps. Narrow the list with the filters: <strong>Request #</strong> (type part of the truck request number), MAWB, <strong>Account</strong>, <strong>Department</strong>, <strong>Origin</strong> and the <strong>Initial Call</strong> date range. Requests are grouped by origin port and Initial Call time; each card shows the Account.</li><li>Tick the requests that should go on one truck (same origin only), or click <strong>Select these</strong> on a <strong>Consolidation suggestion</strong> (green when the truck would be over 85% full).</li><li><strong>Step 1 &ndash; Drop order:</strong> suggested nearest-first from the origin; change the numbers if needed. Drop 1 is the main destination.</li><li><strong>Step 2 &ndash; Truck type:</strong> the Trip Utilisation box shows how full the truck is (<span style="color:#DC2626">red &lt;70%</span>, <span style="color:#D97706">yellow 70&ndash;85%</span>, <span style="color:#16A34A">green &gt;85%</span>).</li><li><strong>Step 3 &ndash; Vendor:</strong> the vendor with the lowest rate for this trip is <strong>suggested and pre-selected</strong> (no rate amounts are shown). You may pick another vendor.</li><li><strong>Step 4 &ndash; Final Call datetime</strong> is <strong>optional</strong>: leave it blank if it is not confirmed yet &mdash; the trip then shows its <strong>Initial Call datetime (TBC)</strong> (set it later on <strong>Vendor Truck Assignment</strong> &rarr; <strong>Set Final Call</strong>, or in Masterlist &rarr; Edit). Click <strong>Allocate to Vendor</strong>. The requests get a Trip ID and drop numbers and leave this page.</li></ol>
-<div class="guide-tip"><i class="fas fa-lightbulb"></i> To undo, open the request on the Masterlist, Edit, and set the status back to <strong>Pending</strong>.</div>
+<div class="guide-tip"><i class="fas fa-lightbulb"></i> To undo, open the request on the Masterlist, Edit, and set the status back to <strong>Pending</strong> (its driver and scan links are removed with it). To move a trip to another vendor, use <strong>Switch Vendor</strong> on Vendor Truck Assignment instead.</div>
 <div class="g-shots"><figure class="g-shot"><a href="/guide/05-pending.jpg?v=20261201" target="_blank" rel="noopener" title="Open full size"><img src="/guide/05-pending.jpg?v=20261201" alt="The How this page works steps, the filters, and a consolidation suggestion — Select these ticks the requests for you." loading="lazy"></a><figcaption><i class="fas fa-image"></i> The <strong>How this page works</strong> steps, the filters, and a consolidation suggestion &mdash; <strong>Select these</strong> ticks the requests for you.</figcaption></figure><figure class="g-shot"><a href="/guide/05b-vendor-suggestion.jpg?v=20261201" target="_blank" rel="noopener" title="Open full size"><img src="/guide/05b-vendor-suggestion.jpg?v=20261201" alt="The suggested vendor (lowest rate for this trip) is pre-selected, and the Final Call is optional (both outlined)." loading="lazy"></a><figcaption><i class="fas fa-image"></i> The suggested vendor (lowest rate for this trip) is pre-selected, and the <strong>Final Call</strong> is optional (both outlined).</figcaption></figure></div>
 </div></div>
 <div class="card" style="margin-bottom:16px;scroll-margin-top:90px" data-gid="g-fleet">
@@ -751,7 +751,7 @@ body.scan-mode .layout{display:none}
 <div class="card" style="margin-bottom:16px;scroll-margin-top:90px" data-gid="g-ref">
 <div class="card-h"><h3><i class="fas fa-palette"></i> 22. Quick reference</h3><a href="javascript:void(0)" onclick="return guideJump(this,'top')" style="font-size:12px;color:var(--muted);text-decoration:none"><i class="fas fa-arrow-up"></i> Top</a></div>
 <div class="card-b">
-<ol class="guide-steps"><li><strong>Statuses:</strong> Pending &rarr; Allocated &rarr; In Transit (after Depart) &rarr; Delivered; also On Hold, Cancelled and Foul Trip.</li><li><strong>Trip ID</strong> = vendor code + number + drop letter, e.g. <strong>11E-00087-A</strong> (drop 1), <strong>11E-00087-B</strong> (drop 2).</li><li><strong>Utilisation colours:</strong> <span style="color:#DC2626">red &lt;70%</span>, <span style="color:#D97706">yellow 70&ndash;85%</span>, <span style="color:#16A34A">green &gt;85%</span>.</li><li>All times are GMT+8. <strong>Distance (KM)</strong> appears in red once a request is on a trip.</li><li><strong>Fleet:</strong> add the truck first, then its Driver / Fleet account &mdash; one account per truck plate #. The account&rsquo;s driver name, phone and vendor follow the truck.</li><li><strong>Scans:</strong> anyone with the scan link can record bags, but only the trip&rsquo;s driver, signed in on the scanning app, can end the pickup or unloading scan.</li></ol>
+<ol class="guide-steps"><li><strong>Statuses:</strong> Pending &rarr; Allocated &rarr; In Transit (after Depart) &rarr; Delivered; also On Hold, Cancelled and Foul Trip.</li><li><strong>Trip ID</strong> = vendor code + number + stop letter. Drops next to each other (in drop order) that go to the <strong>same destination port</strong> are one stop in the scanning app and share one letter: 3 requests where drops 1 and 2 go to the same port are <strong>11E-00087-A</strong> (drops 1 &amp; 2) and <strong>11E-00087-B</strong> (drop 3). The drop # still counts every request (1, 2, 3). Letters follow the drop order and destinations automatically when they change; finished trips keep their IDs.</li><li><strong>Utilisation colours:</strong> <span style="color:#DC2626">red &lt;70%</span>, <span style="color:#D97706">yellow 70&ndash;85%</span>, <span style="color:#16A34A">green &gt;85%</span>.</li><li>All times are GMT+8. <strong>Distance (KM)</strong> appears in red once a request is on a trip.</li><li><strong>Fleet:</strong> add the truck first, then its Driver / Fleet account &mdash; one account per truck plate #. The account&rsquo;s driver name, phone and vendor follow the truck.</li><li><strong>Scans:</strong> anyone with the scan link can record bags, but only the trip&rsquo;s driver, signed in on the scanning app, can end the pickup or unloading scan.</li></ol>
 </div></div>
 <div class="card" style="margin-bottom:16px;scroll-margin-top:90px" data-gid="g-faq">
 <div class="card-h"><h3><i class="fas fa-life-ring"></i> 23. Problems and fixes</h3><a href="javascript:void(0)" onclick="return guideJump(this,'top')" style="font-size:12px;color:var(--muted);text-decoration:none"><i class="fas fa-arrow-up"></i> Top</a></div>
@@ -796,7 +796,7 @@ body.scan-mode .layout{display:none}
 <div class="card" style="margin-bottom:16px;scroll-margin-top:90px" data-gid="gv-edit">
 <div class="card-h"><h3><i class="fas fa-edit"></i> 5. Update a request (Edit)</h3><a href="javascript:void(0)" onclick="return guideJump(this,'top')" style="font-size:12px;color:var(--muted);text-decoration:none"><i class="fas fa-arrow-up"></i> Top</a></div>
 <div class="card-b">
-<ol class="guide-steps"><li>On the Masterlist, click <i class="fas fa-edit"></i> <strong>Edit</strong>.</li><li>You can update the <strong>status</strong>, <strong>truck plate</strong> (while the request is Allocated or In Transit &mdash; picking a plate gives the trip to that truck&rsquo;s <strong>Driver / Fleet account</strong>, so it shows in the driver&rsquo;s scanning app, and the trip stays <strong>Allocated</strong> until the driver taps Depart; without a Final Call the driver is kept as planned; a truck without a Driver / Fleet account cannot be picked until one is created on Fleet Management), <strong>Revised Qty</strong>, milestone times, foul trip details, <strong>attachments</strong> (e.g. proof of delivery) and the <strong>manifest</strong>.</li><li>Greyed-out fields (account, department, ports, MAWBs, Initial / Final Call and Customs Cleared times) belong to the requester and cannot be changed by vendors. A vendor also cannot move a request back to <strong>Pending</strong>.</li><li><strong>Truck Type:</strong> changing it on one request changes it for the whole trip. After a driver / fleet account is assigned it is locked &mdash; remove the driver first, then change it.</li><li>Changing a request to <strong>Foul Trip</strong> or <strong>Cancelled</strong> sends a Google Chat alert to the SP PH operations team.</li></ol>
+<ol class="guide-steps"><li>On the Masterlist, click <i class="fas fa-edit"></i> <strong>Edit</strong>.</li><li>You can update the <strong>status</strong>, <strong>truck plate</strong> (while the request is Allocated or In Transit &mdash; picking a plate gives the trip to that truck&rsquo;s <strong>Driver / Fleet account</strong>, so it shows in the driver&rsquo;s scanning app, and the trip stays <strong>Allocated</strong> until the driver taps Depart; without a Final Call the driver is kept as planned; a truck without a Driver / Fleet account cannot be picked until one is created on Fleet Management), <strong>Revised Qty</strong>, milestone times, foul trip details, <strong>attachments</strong> (e.g. proof of delivery) and the <strong>manifest</strong>.</li><li>Greyed-out fields (account, department, ports, MAWBs, Initial / Final Call and Customs Cleared times) belong to the requester and cannot be changed by vendors. A vendor also cannot move a request back to <strong>Pending</strong>.</li><li><strong>Back to Pending:</strong> the request leaves its trip completely &mdash; its driver, scan links and times are removed too, so it never shows in that driver&rsquo;s scanning app again. Once the driver has started the trip (Arrived at pickup), use <i class="fas fa-user-slash"></i> <strong>Remove driver</strong> first.</li><li><strong>Milestone times:</strong> only the times you change are saved, so saving an Edit window opened earlier never removes times the driver recorded meanwhile.</li><li><strong>Truck Type:</strong> changing it on one request changes it for the whole trip. After a driver / fleet account is assigned it is locked &mdash; remove the driver first, then change it.</li><li>Changing a request to <strong>Foul Trip</strong> or <strong>Cancelled</strong> sends a Google Chat alert to the SP PH operations team.</li></ol>
 <div class="guide-tip"><i class="fas fa-lightbulb"></i> Most milestone times are filled in automatically by the driver's scanning app &mdash; you rarely need to type them.</div>
 <div class="g-shots"><figure class="g-shot"><a href="/guide/v06-edit.jpg?v=20261201" target="_blank" rel="noopener" title="Open full size"><img src="/guide/v06-edit.jpg?v=20261201" alt="Edit  greyed-out fields are locked for vendors." loading="lazy"></a><figcaption><i class="fas fa-image"></i> Edit &mdash; greyed-out fields are locked for vendors.</figcaption></figure></div>
 </div></div>
@@ -2244,6 +2244,11 @@ function collectReqForm(){
     if(!cDate)return {error:'Cancellation Date is required for Cancelled status'};
   }
   const body={account_id:+document.getElementById('eAcct').value,department_id:+document.getElementById('eDept').value,origin_port_id:+document.getElementById('eOrg').value,destination_port_id:+document.getElementById('eDst').value,truck_type_id:document.getElementById('eTT').value?+document.getElementById('eTT').value:null,status_id:statusId,call_datetime:document.getElementById('eCall').value||null,customs_cleared_datetime:document.getElementById('eCustoms').value||null,final_call_datetime:document.getElementById('eFinal').value||null,quantity:+document.getElementById('eQty').value||0,weight_kg:+document.getElementById('eWt').value||0,volume_cbm:+document.getElementById('eVol').value||0,special_instructions:document.getElementById('eNotes').value,international_mawb:document.getElementById('eImawb').value||'',domestic_mawb:document.getElementById('eDmawb').value||'',fid:(document.getElementById('eFid')||{}).value||'',arrived_pickup_datetime:document.getElementById('eArrPickup').value||null,start_loading_datetime:document.getElementById('eStartLoad').value||null,end_loading_datetime:document.getElementById('eEndLoad').value||null,arrived_dest_datetime:document.getElementById('eArrDest').value||null,start_unloading_datetime:document.getElementById('eStartUnload').value||null,end_unloading_datetime:document.getElementById('eEndUnload').value||null,foul_trip_reason:document.getElementById('eFoul').value,foul_trip_date:document.getElementById('eFoulDate').value||null,cancellation_date:document.getElementById('eCancelDate').value||null,foul_trip_count:fcVal};
+  // Milestone times: only send the ones changed here. Saving a window opened earlier must not
+  // write old (often empty) times over ones the driver recorded meanwhile.
+  [['eArrPickup','arrived_pickup_datetime'],['eStartLoad','start_loading_datetime'],['eEndLoad','end_loading_datetime'],['eArrDest','arrived_dest_datetime'],['eStartUnload','start_unloading_datetime'],['eEndUnload','end_unloading_datetime']].forEach(([id,k])=>{
+    const el=document.getElementById(id);if(el&&el.value===el.defaultValue)delete body[k];
+  });
   return {body,statusId};
 }
 
@@ -5020,7 +5025,7 @@ function scTripStage(t){
     const d=rs[0];
     return d?'In Transit - next: Drop '+(d.drop_no||d.drop_sequence||1):'In Transit';
   }
-  if(f.end_loading_datetime)return 'Step 4: ready to depart';
+  if(rs.some(r=>r.end_loading_datetime))return 'Step 4: ready to depart';
   if(t.pickup&&t.pickup.closed)return 'Step 3: End loading';
   return 'Step 2: pickup scan';
 }
@@ -5084,7 +5089,7 @@ function scDropCard(t,r,i,prevNo){
   const myTurn=departed&&r.is_next_drop;
   const arrived=!!r.arrived_dest_datetime;
   const closed=!!r.unload_scan_closed;
-  const done=!!r.end_unloading_datetime;
+  const done=r.status_id===4;   // Delivered (a time typed on the Masterlist alone does not finish it)
   let wait='';
   if(!departed)wait='Complete Step 4 (Depart) first';
   else if(!r.is_next_drop)wait=(String(prevNo).indexOf('\u2013')>=0?'Finish Drops ':'Finish Drop ')+prevNo+' first';
@@ -5134,7 +5139,7 @@ function scStopCard(t,st,prevNo){
   const myTurn=departed&&lead.is_next_drop;
   const arrived=rs.every(r=>r.arrived_dest_datetime);
   const closed=rs.every(r=>r.unload_scan_closed);
-  const done=rs.every(r=>r.end_unloading_datetime);
+  const done=rs.every(r=>r.status_id===4);
   const sum=k=>rs.reduce((n,r)=>n+(+r[k]||0),0);
   let wait='';
   if(!departed)wait='Complete Step 4 (Depart) first';
@@ -5178,7 +5183,10 @@ function scStopCard(t,st,prevNo){
 function renderScanTrip(){
   const t=scanCur;if(!t){scanHome();return}
   const rs=t.requests||[];
-  const f=rs[0]||{};
+  const f0=rs[0]||{};
+  // Trip-wide times: taken from any request of the trip that has them.
+  const f=Object.assign({},f0,{arrived_pickup_datetime:(rs.find(r=>r.arrived_pickup_datetime)||f0).arrived_pickup_datetime,
+    start_loading_datetime:(rs.find(r=>r.start_loading_datetime)||f0).start_loading_datetime,end_loading_datetime:(rs.find(r=>r.end_loading_datetime)||f0).end_loading_datetime});
   const pre=t.status_id===2;
   const s1=!!f.arrived_pickup_datetime;
   const s2=!!(t.pickup&&t.pickup.closed);
