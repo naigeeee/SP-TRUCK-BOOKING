@@ -2254,6 +2254,8 @@ def _update_truck_core(tid, body, request):
                             if r.get("assigned_truck_id") == tid and r.get("status_id") == 2 \
                                     and not any(r.get(m) for m in MILESTONE_FIELDS) and not r.get("pickup_scan_closed_at"):
                                 _clear_trip_exec([row2d(r)], request.headers.get("X-Forwarded-Email", "") or None)
+                                _log_status(r["id"], r.get("status_id"), pending_id, "Fleet Management: truck status changed",
+                                            request.headers.get("X-Forwarded-Email", ""))
                                 r["status_id"] = pending_id
                                 r["assigned_truck_id"] = None
                                 r["updated_by"] = request.headers.get("X-Forwarded-Email", "")
@@ -2283,6 +2285,7 @@ def _update_truck_core(tid, body, request):
             for r in back:
                 db_x("UPDATE truck_requests SET status_id=%s, assigned_truck_id=NULL, updated_by=%s, updated_at=NOW() WHERE id=%s",
                      (pending_st["id"], email, r["id"]))
+                _log_status(r["id"], r.get("status_id"), pending_st["id"], "Fleet Management: truck status changed", email)
             db_i("""INSERT INTO pending_allocations (truck_request_id, suggestion_reason)
                 SELECT tr.id, 'Reverted to pending' FROM truck_requests tr
                 WHERE tr.status_id=%s AND NOT EXISTS (
@@ -2777,11 +2780,26 @@ def _set_revised_src(rid, src):
         return
     db_x("UPDATE truck_requests SET revised_qty_src=%s WHERE id=%s", (src, rid))
 
+def _id_list(v):
+    """A dropdown filter: one id, or several separated by commas ('2,3'). [] = no filter."""
+    if v is None:
+        return []
+    out = []
+    for p in str(v).split(","):
+        p = p.strip()
+        if not p:
+            continue
+        try:
+            out.append(int(p))
+        except ValueError:
+            raise HTTPException(400, f"Invalid filter value: {p}")
+    return out
+
 @app.get("/api/requests")
-def list_requests(request: Request, status_id: Optional[int] = None, account_id: Optional[int] = None,
-    department_id: Optional[int] = None, origin_port_id: Optional[int] = None,
-    destination_port_id: Optional[int] = None, truck_type_id: Optional[int] = None,
-    vendor_id: Optional[int] = None, search: Optional[str] = None,
+def list_requests(request: Request, status_id: Optional[str] = None, account_id: Optional[str] = None,
+    department_id: Optional[str] = None, origin_port_id: Optional[str] = None,
+    destination_port_id: Optional[str] = None, truck_type_id: Optional[str] = None,
+    vendor_id: Optional[str] = None, search: Optional[str] = None,
     booking_from: Optional[str] = None, booking_to: Optional[str] = None,
     pickup_from: Optional[str] = None, pickup_to: Optional[str] = None,
     call_from: Optional[str] = None, call_to: Optional[str] = None,
@@ -2793,6 +2811,13 @@ def list_requests(request: Request, status_id: Optional[int] = None, account_id:
     manifest: Optional[str] = None,
     sort_by: str = "created_at", sort_dir: str = "desc", page: int = 1, per_page: int = 50):
     scope_vid, _ = vendor_scope(request)
+    # Dropdown filters take one or more ids; text filters ignore stray spaces.
+    status_id, account_id, department_id = _id_list(status_id), _id_list(account_id), _id_list(department_id)
+    origin_port_id, destination_port_id = _id_list(origin_port_id), _id_list(destination_port_id)
+    truck_type_id, vendor_id = _id_list(truck_type_id), _id_list(vendor_id)
+    search, mawb, plate, trip = [(str(x).strip() or None) if x is not None else None for x in (search, mawb, plate, trip)]
+    mans = {m.strip() for m in str(manifest or "").split(",") if m.strip() in ("missing", "uploaded")}
+    manifest = next(iter(mans)) if len(mans) == 1 else None   # both ticked = every request
     if LOCAL_MODE:
         reqs = [row2d(r) for r in _store["truck_requests"]]
         trip_cache = {}
@@ -2852,17 +2877,18 @@ def list_requests(request: Request, status_id: Optional[int] = None, account_id:
                 r["is_consolidated"] = consol
         if scope_vid is not None:
             reqs = [r for r in reqs if _owned_by_vendor(r, scope_vid)]
-        if status_id: reqs = [r for r in reqs if r.get("status_id") == status_id]
-        if account_id: reqs = [r for r in reqs if r.get("account_id") == account_id]
-        if department_id: reqs = [r for r in reqs if r.get("department_id") == department_id]
-        if origin_port_id: reqs = [r for r in reqs if r.get("origin_port_id") == origin_port_id]
-        if destination_port_id: reqs = [r for r in reqs if r.get("destination_port_id") == destination_port_id]
-        if truck_type_id: reqs = [r for r in reqs if r.get("truck_type_id") == truck_type_id]
+        if status_id: reqs = [r for r in reqs if r.get("status_id") in status_id]
+        if account_id: reqs = [r for r in reqs if r.get("account_id") in account_id]
+        if department_id: reqs = [r for r in reqs if r.get("department_id") in department_id]
+        if origin_port_id: reqs = [r for r in reqs if r.get("origin_port_id") in origin_port_id]
+        if destination_port_id: reqs = [r for r in reqs if r.get("destination_port_id") in destination_port_id]
+        if truck_type_id: reqs = [r for r in reqs if r.get("truck_type_id") in truck_type_id]
         if vendor_id:
             def has_vid(r):
-                if r.get("vendor_id") == vendor_id: return True
                 truck = next((t for t in _store["trucks"] if t["id"] == r.get("assigned_truck_id")), None)
-                return bool(truck and truck.get("vendor_id") == vendor_id)
+                # Same rule as the database: the truck's vendor, else the request's own.
+                v = (truck or {}).get("vendor_id") or r.get("vendor_id")
+                return v in vendor_id
             reqs = [r for r in reqs if has_vid(r)]
         if booking_from: reqs = [r for r in reqs if (r.get("booking_date") or "") >= booking_from]
         if booking_to: reqs = [r for r in reqs if (r.get("booking_date") or "") <= booking_to]
@@ -2893,7 +2919,9 @@ def list_requests(request: Request, status_id: Optional[int] = None, account_id:
             reqs = [r for r in reqs if r.get("manifest")]
         if search:
             s = search.lower()
-            reqs = [r for r in reqs if s in (r.get("request_number", "") + r.get("requestor_name", "") + r.get("requestor_email", "") + r.get("vendor_name", "") + r.get("plate_number", "") + (r.get("trip_id") or "") + " " + (r.get("fid") or "")).lower()]
+            reqs = [r for r in reqs if s in " ".join(str(r.get(k) or "") for k in (
+                "request_number", "requestor_name", "requestor_email", "vendor_name", "plate_number", "trip_id", "fid",
+                "international_mawb", "domestic_mawb")).lower()]
         if sort_by == "trip_id":
             reqs.sort(key=lambda x: x.get("trip_id") or "", reverse=(sort_dir == "desc"))
         elif sort_by in ("quantity", "revised_qty"):
@@ -2911,13 +2939,11 @@ def list_requests(request: Request, status_id: Optional[int] = None, account_id:
 
     wh, pa = ["1=1"], []
     if scope_vid is not None: wh.append("tr.vendor_id=%s"); pa.append(scope_vid)
-    if status_id: wh.append("tr.status_id=%s"); pa.append(status_id)
-    if account_id: wh.append("tr.account_id=%s"); pa.append(account_id)
-    if department_id: wh.append("tr.department_id=%s"); pa.append(department_id)
-    if origin_port_id: wh.append("tr.origin_port_id=%s"); pa.append(origin_port_id)
-    if destination_port_id: wh.append("tr.destination_port_id=%s"); pa.append(destination_port_id)
-    if truck_type_id: wh.append("tr.truck_type_id=%s"); pa.append(truck_type_id)
-    if vendor_id: wh.append("(COALESCE(tk.vendor_id, tr.vendor_id)=%s)"); pa.append(vendor_id)
+    for col, ids in (("tr.status_id", status_id), ("tr.account_id", account_id), ("tr.department_id", department_id),
+                     ("tr.origin_port_id", origin_port_id), ("tr.destination_port_id", destination_port_id),
+                     ("tr.truck_type_id", truck_type_id), ("COALESCE(tk.vendor_id, tr.vendor_id)", vendor_id)):
+        if ids:
+            wh.append(f"{col} IN ({','.join(['%s'] * len(ids))})"); pa.extend(ids)
     if booking_from: wh.append("tr.booking_date>=%s"); pa.append(booking_from)
     if booking_to: wh.append("tr.booking_date<=%s"); pa.append(booking_to)
     if pickup_from: wh.append("DATE(tr.pickup_datetime)>=%s"); pa.append(pickup_from)
@@ -2935,7 +2961,12 @@ def list_requests(request: Request, status_id: Optional[int] = None, account_id:
     if mawb: wh.append("(tr.international_mawb LIKE %s OR tr.domestic_mawb LIKE %s)"); pa.extend([f"%{mawb}%", f"%{mawb}%"])
     if plate: wh.append("tk.plate_number LIKE %s"); pa.append(f"%{plate}%")
     if trip: wh.append("tr.trip_id LIKE %s"); pa.append(f"%{trip}%")
-    if search: wh.append("(tr.request_number LIKE %s OR tr.requestor_name LIKE %s OR v.name LIKE %s OR tk.plate_number LIKE %s OR tr.fid LIKE %s)"); s = f"%{search}%"; pa.extend([s, s, s, s, s])
+    if search:
+        # Same fields as the local search: request #, requestor, vendor, plate, trip ID, FID, MAWBs.
+        wh.append("(tr.request_number LIKE %s OR tr.requestor_name LIKE %s OR tr.requestor_email LIKE %s OR v.name LIKE %s"
+                  " OR vv.name LIKE %s OR tk.plate_number LIKE %s OR tr.trip_id LIKE %s OR tr.fid LIKE %s"
+                  " OR tr.international_mawb LIKE %s OR tr.domestic_mawb LIKE %s)")
+        s = f"%{search}%"; pa.extend([s] * 10)
     if manifest == "missing":
         wh.append("NOT EXISTS (SELECT 1 FROM request_manifests mf WHERE mf.truck_request_id=tr.id)")
     elif manifest == "uploaded":
@@ -3714,6 +3745,7 @@ def _request_view_extras(r):
         r["trip_changes"] = _trip_changes(r.get("id"))
     except Exception:
         r["trip_changes"] = []
+    r["status_history"] = _status_history(r.get("id"))
     if r.get("planned_driver_account_id") and not r.get("driver_account_id"):
         pd = _driver_public(_driver_row(r["planned_driver_account_id"]))
         r["planned_driver"] = pd
@@ -3870,6 +3902,9 @@ async def update_request(rid: int, request: Request):
     prev = _status_row(rid) or {}
     before = prev.get("status_id")
     res = await _update_request_core(rid, request)
+    after = _status_of(rid)
+    if after != before:
+        _log_status(rid, before, after, "Masterlist edit", user.get("email", ""))
     plan = getattr(request.state, "tt_sync", None)
     if plan:
         # Same truck type for every open request on the trip, and re-priced for it.
@@ -4707,6 +4742,7 @@ def _allocate_vendor(pid, user, body, vendor_id, consolidate_pa_ids):
             if tt_override: r["truck_type_id"] = tt_override
             r["vendor_id"] = vendor_id
             r["final_call_datetime"] = final_call
+            _log_status(r["id"], r.get("status_id"), 2, "Pending Allocation: allocated to vendor", email)
             r["status_id"] = 2
             r["drop_sequence"] = seq
             r["trip_id"] = f"{base}-{_trip_letter(seq)}"
@@ -4761,6 +4797,7 @@ def _allocate_vendor(pid, user, body, vendor_id, consolidate_pa_ids):
         db_x("""UPDATE truck_requests SET vendor_id=%s, final_call_datetime=%s, status_id=2,
             truck_type_id=%s, drop_sequence=%s, trip_id=%s, estimated_cost=%s, updated_by=%s, updated_at=NOW()
             WHERE id=%s""", (vendor_id, final_call, eff_tt, seq, f"{base}-{_trip_letter(seq)}", est, email, p["truck_request_id"]))
+        _log_status(p["truck_request_id"], p.get("status_id") or 1, 2, "Pending Allocation: allocated to vendor", email)
         db_x("UPDATE pending_allocations SET suggested_truck_id=NULL, is_accepted=1, allocated_by=%s, allocated_at=NOW() WHERE id=%s", (email, p["id"]))
     reletter_trip(base)   # same destination back to back -> one letter
     return {"ok": True, "trip_id": base}
@@ -5362,6 +5399,7 @@ async def reject_alloc(pid: int, request: Request):
     prev = _status_row(rid0) if rid0 else None
     res = await _reject_alloc_core(pid, request)
     if rid0:
+        _log_status(rid0, (prev or {}).get("status_id"), _status_of(rid0), "Pending Allocation: rejected", user.get("email", ""))
         _alert_status_change(user, rid0, prev)
     return res
 
@@ -6754,11 +6792,49 @@ def _write_fields(row, values, email=None):
         except Exception:
             pass
 
+_STATUS_SRC = contextvars.ContextVar("status_src", default=None)
+
+def _log_status(rid, old, new, source, who):
+    """One line of a request's Status history (who changed it, when and from where)."""
+    try:
+        old = int(old) if old not in (None, "") else None
+        new = int(new)
+    except (TypeError, ValueError):
+        return
+    if not rid or old == new:
+        return
+    rec = {"truck_request_id": rid, "old_status_id": old, "new_status_id": new,
+           "source": (source or "")[:100] or None, "changed_by": (who or "")[:255] or None, "created_at": nows()}
+    try:
+        if LOCAL_MODE:
+            _store.setdefault("request_status_log", []).append(dict(rec, id=nid("request_status_log")))
+        else:
+            db_i("""INSERT INTO request_status_log (truck_request_id,old_status_id,new_status_id,source,changed_by,created_at)
+                VALUES (%s,%s,%s,%s,%s,%s)""", tuple(rec.values()))
+    except Exception as e:   # the history must never block the change itself
+        print(f"[status log] skipped: {e}")
+
+def _status_history(rid):
+    if LOCAL_MODE:
+        rows = [row2d(x) for x in _store.get("request_status_log", []) if x.get("truck_request_id") == rid]
+    else:
+        try:
+            rows = db_q("SELECT * FROM request_status_log WHERE truck_request_id=%s ORDER BY id", (rid,))
+        except Exception:
+            rows = []
+    for r in rows:
+        r["created_at"] = to_gmt8(r.get("created_at"))
+    return sorted(rows, key=lambda x: x.get("id") or 0)
+
 def _write_fields_raw(row, values, email=None):
+    old_status = row.get("status_id")
     for k in values:
         if k not in SCAN_WRITABLE:
             raise HTTPException(500, "Unsupported field")
         row[k] = values[k]
+    if "status_id" in values and values["status_id"] != old_status:
+        _log_status(row.get("id"), old_status, values["status_id"],
+                    _STATUS_SRC.get() or ("System repair" if str(email or "").startswith("system") else "Scanning app"), email)
     if LOCAL_MODE:
         for x in _store["truck_requests"]:
             if x["id"] == row["id"]:
@@ -7842,6 +7918,7 @@ async def scan_depart(base: str, request: Request):
     missing = [r for r in rows if not r.get("end_loading_datetime")]
     if missing:
         raise HTTPException(400, "Complete Step 3 (End Loading) before setting off")
+    _STATUS_SRC.set("Scanning app: Depart")
     for r in rows:
         _write_fields(r, {"status_id": 3}, driver.get("username"))
     alert_trip("departed", _scan_base(rows))
@@ -7948,6 +8025,7 @@ async def scan_finish(rid: int, request: Request):
             raise HTTPException(400, f"{x.get('request_number') or 'This drop'}: {err.detail}. "
                                      "Ask the operations team to correct the times on the Masterlist, then tap Finish again.")
         plan.append((x, vals))
+    _STATUS_SRC.set("Scanning app: Finish drop")
     for x, vals in plan:
         _write_fields(x, vals, driver.get("username"))
         _finalize_delivered(x, driver.get("username"))
@@ -8104,6 +8182,36 @@ async def scan_pickup_post(key: str, request: Request):
             "request_id": (owner or {}).get("id"),
             "drop": _drop_info(owner, rows) if owner else None,
             **_scan_summary("pickup", rows, key)}
+
+@app.post("/api/scan/pickup/{key}/remove")
+async def scan_pickup_remove(key: str, request: Request):
+    """Remove a bag scanned by mistake (X on Last scans). Only for trips without a manifest -
+    there any bag ID is accepted, so a wrong scan is recorded - and only while the pickup scan
+    is still open. Anyone with the scan link may remove, as anyone with it may scan."""
+    try:
+        body = await request.json() or {}
+    except Exception:
+        body = {}
+    rows = _rows_by_pickup_key(key)
+    if not rows:
+        raise HTTPException(404, "This scan link is not valid any more")
+    if any(r.get("pickup_scan_closed_at") for r in rows):
+        raise HTTPException(409, "Pickup scanning has been closed for this trip")
+    if _expected_pickup_ids(rows):
+        raise HTTPException(400, "This trip has a manifest - bags not on it are not recorded, so there is nothing to remove")
+    bag = str((body or {}).get("bag_id") or "").strip() if isinstance(body, dict) else ""
+    if not bag:
+        raise HTTPException(400, "No bag ID given")
+    base = _scan_base(rows)
+    hit = next((s for s in _pickup_scans(base) if str(s.get("bag_id") or "").lower() == bag.lower()), None)
+    if not hit:
+        raise HTTPException(404, "That bag is not on the scan list")
+    if LOCAL_MODE:
+        _store["scan_pickup"] = [s for s in _store["scan_pickup"]
+                                 if not (s.get("trip_base") == base and str(s.get("bag_id") or "").lower() == bag.lower())]
+    else:
+        db_x("DELETE FROM scan_pickup_items WHERE trip_base=%s AND LOWER(bag_id)=LOWER(%s)", (base, bag))
+    return {"result": "removed", "bag_id": hit.get("bag_id"), **_scan_summary("pickup", rows, key)}
 
 PICKUP_REMARKS_MAX = 1000
 
@@ -8937,6 +9045,8 @@ def cancel_trip_allocation(base: str, request: Request):
             if not db_1("SELECT id FROM pending_allocations WHERE truck_request_id=%s AND is_accepted IS NULL", (rid,)):
                 db_i("INSERT INTO pending_allocations (truck_request_id,suggestion_reason) VALUES (%s,%s)",
                      (rid, "Trip cancelled - back to pending"))
+    for rid in rids:
+        _log_status(rid, 2, 1, "Vendor Truck Assignment: Cancel Trip", email)
     return {"ok": True, "trip_id": base, "reverted": len(rids),
             "request_numbers": [r.get("request_number") for r in rows if r["id"] in rids]}
 
