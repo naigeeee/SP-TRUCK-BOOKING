@@ -1219,12 +1219,34 @@ def _startup_normalise_drops():
         print(f"[startup] missing-driver repair skipped: {e}")
 
     try:
+        n = repair_missing_truck_types()
+        if n:
+            print(f"[startup] gave {n} request(s) their truck's truck type")
+    except Exception as e:
+        print(f"[startup] missing truck type repair skipped: {e}")
+
+    try:
         out = repair_stale_trip_data()
         if out["wrong_vendor"] or out["pending"]:
             print(f"[startup] removed drivers of another vendor from {out['wrong_vendor']}; "
                   f"cleared old trip data from {len(out['pending'])} Pending request(s)")
     except Exception as e:
         print(f"[startup] stale trip data repair skipped: {e}")
+
+def repair_missing_truck_types():
+    """Requests on a truck (allocated or finished) but with no truck type take the truck's type.
+    REQ-20261202-036 (Delivered, no truck type) made every save / upload on its truck fail."""
+    if LOCAL_MODE:
+        n = 0
+        trucks = {t["id"]: t.get("truck_type_id") for t in _store["trucks"]}
+        for r in _store["truck_requests"]:
+            if r.get("assigned_truck_id") and not r.get("truck_type_id") and trucks.get(r["assigned_truck_id"]):
+                r["truck_type_id"] = trucks[r["assigned_truck_id"]]
+                n += 1
+        return n
+    return db_x("""UPDATE truck_requests tr JOIN trucks t ON t.id=tr.assigned_truck_id
+        SET tr.truck_type_id=t.truck_type_id
+        WHERE tr.truck_type_id IS NULL AND t.truck_type_id IS NOT NULL""") or 0
 
 def repair_stale_trip_data():
     """Requests sent back to Pending used to keep their driver, scan links and times. When
@@ -2377,6 +2399,8 @@ def archive_truck_requests(truck_id, email="system"):
             if r.get("assigned_truck_id") == truck_id and r.get("status_id") in (4, 5, 7):
                 if (truck_id, r["id"]) in existing:
                     continue
+                if not r.get("truck_type_id"):
+                    r["truck_type_id"] = next((t.get("truck_type_id") for t in _store["trucks"] if t["id"] == truck_id), None)
                 _store["truck_request_history"].append({
                     "id": nid("truck_request_history"), "truck_id": truck_id,
                     "truck_request_id": r["id"], "request_number": r.get("request_number", ""),
@@ -2396,19 +2420,35 @@ def archive_truck_requests(truck_id, email="system"):
         truck_type_id,quantity,weight_kg,volume_cbm,status_id,pickup_datetime,call_datetime,
         final_call_datetime,drop_sequence,trip_id,account_id,department_id,updated_by
         FROM truck_requests WHERE assigned_truck_id=%s AND status_id IN (4,5,7)""", (truck_id,))
+    truck_tt = None
     for r in reqs:
         if db_1("SELECT id FROM truck_request_history WHERE truck_id=%s AND truck_request_id=%s", (truck_id, r["id"])):
             continue
-        db_i("""INSERT INTO truck_request_history (truck_id,truck_request_id,request_number,requestor_name,requestor_email,
-            origin_port_id,destination_port_id,truck_type_id,quantity,weight_kg,volume_cbm,status_id,pickup_datetime,
-            call_datetime,final_call_datetime,trip_id,drop_sequence,account_id,department_id,updated_by,archived_by)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
-            (truck_id, r["id"], r["request_number"], r["requestor_name"], r["requestor_email"],
-             r["origin_port_id"], r["destination_port_id"], r["truck_type_id"], r["quantity"], r["weight_kg"],
-             r["volume_cbm"], r["status_id"], r["pickup_datetime"], r.get("call_datetime"),
-             r.get("final_call_datetime"),
-             trip_by_id.get(r["id"]) or r.get("trip_id"), r.get("drop_sequence"), r.get("account_id"), r.get("department_id"),
-             r.get("updated_by") or email, email))
+        tt = r.get("truck_type_id")
+        if not tt:
+            # A request finished without a truck type (REQ-20261202-036) made every later save
+            # on its truck fail ("Column 'truck_type_id' cannot be null"): use the truck's type.
+            if truck_tt is None:
+                t = db_1("SELECT truck_type_id FROM trucks WHERE id=%s", (truck_id,))
+                truck_tt = (t or {}).get("truck_type_id") or 0
+            tt = truck_tt or None
+            if tt:
+                db_x("UPDATE truck_requests SET truck_type_id=%s WHERE id=%s AND truck_type_id IS NULL", (tt, r["id"]))
+        try:
+            db_i("""INSERT INTO truck_request_history (truck_id,truck_request_id,request_number,requestor_name,requestor_email,
+                origin_port_id,destination_port_id,truck_type_id,quantity,weight_kg,volume_cbm,status_id,pickup_datetime,
+                call_datetime,final_call_datetime,trip_id,drop_sequence,account_id,department_id,updated_by,archived_by)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                (truck_id, r["id"], r["request_number"], r.get("requestor_name") or "", r.get("requestor_email") or "",
+                 r["origin_port_id"], r["destination_port_id"], tt, r.get("quantity") or 0, r.get("weight_kg") or 0,
+                 r.get("volume_cbm") or 0, r["status_id"], r["pickup_datetime"], r.get("call_datetime"),
+                 r.get("final_call_datetime"),
+                 trip_by_id.get(r["id"]) or r.get("trip_id"), r.get("drop_sequence"), r.get("account_id"), r.get("department_id"),
+                 r.get("updated_by") or email, email))
+        except Exception as e:
+            # The archive is a copy for the truck's history page: one bad row must never block
+            # saving a request, uploading a file or finishing a trip.
+            print(f"[archive] truck {truck_id} request {r.get('request_number')} not archived: {e}")
 
 # ---------------------------------------------------------------------------
 # Dashboard
@@ -3943,6 +3983,9 @@ def _plan_truck_type_change(rid, body):
         new_tt = int(new_tt) if new_tt not in (None, "") else None
     except (TypeError, ValueError):
         raise HTTPException(400, "Invalid truck type")
+    if new_tt is None and cur.get("truck_type_id") and cur.get("status_id") in (4, 5, 7):
+        body.pop("truck_type_id", None)   # an empty box never wipes the truck type of a finished request
+        return None
     body["truck_type_id"] = new_tt
     if new_tt == cur.get("truck_type_id"):
         return None

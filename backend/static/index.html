@@ -170,7 +170,13 @@ tr:hover td{background:#F8FAFC}
 body.scan-mode .m-bell,body.scan-mode .wa-panel{display:none!important}
 .geo-ln{display:block;font-size:11.5px;line-height:1.35;margin-top:3px;min-width:170px;max-width:260px;white-space:normal}.geo-ln a{color:var(--pri);text-decoration:none}.geo-ln a:hover{text-decoration:underline}.geo-ln .geo-ll{display:block;color:var(--muted);font-size:11px}.geo-off{color:#B45309}.fv .geo-ln{max-width:none}
 .toast-c{position:fixed;top:20px;right:20px;z-index:10001;display:flex;flex-direction:column;gap:8px}.sugs-body{display:none}.expanded .sugs-body{display:block}
-.toast{padding:12px 20px;border-radius:8px;color:#fff;font-size:13px;font-weight:500;box-shadow:var(--sh2);animation:slIn .3s ease;display:flex;align-items:center;gap:8px}
+.req-created{background:#ECFDF5;border:1px solid #A7F3D0;border-radius:10px;padding:12px 14px;margin-bottom:14px;color:#065F46}
+.req-created .rc-hd{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px}
+.req-created .rc-hd .rc-x{margin-left:auto;background:none;border:0;color:#065F46;cursor:pointer;font-size:16px;padding:4px 6px}
+.req-created .rc-list{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.req-created .rc-item{display:inline-flex;align-items:center;gap:6px;background:#fff;border:1px solid #A7F3D0;border-radius:8px;padding:4px 6px 4px 10px}
+.req-created .rc-no{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:14px;font-weight:600;user-select:all;-webkit-user-select:all;color:#064E3B}
+.toast{user-select:text;-webkit-user-select:text;padding:12px 20px;border-radius:8px;color:#fff;font-size:13px;font-weight:500;box-shadow:var(--sh2);animation:slIn .3s ease;display:flex;align-items:center;gap:8px}
 .t-ok{background:var(--ok)}.t-err{background:var(--err)}.t-info{background:var(--info)}
 @keyframes slIn{from{transform:translateX(100%);opacity:0}to{transform:translateX(0);opacity:1}}
 .pg{display:none}.pg.on{display:block}
@@ -426,6 +432,7 @@ body.scan-mode .layout{display:none}
 <!-- New Request -->
 <section class="pg" id="pg-new-request">
 <div class="pg-hdr"><h1><i class="fas fa-plus-circle" style="color:var(--ok)"></i> New Truck Request</h1></div>
+<div id="reqCreated" class="req-created" style="display:none" role="status" aria-live="polite"></div>
 <div class="card"><div class="card-b">
 <form id="reqForm" onsubmit="submitReq(event)">
 <div id="reqRows"></div>
@@ -647,7 +654,7 @@ body.scan-mode .layout{display:none}
 <div class="card" style="margin-bottom:16px;scroll-margin-top:90px" data-gid="g-new">
 <div class="card-h"><h3><i class="fas fa-plus-circle"></i> 3. Creating a truck request</h3><a href="javascript:void(0)" onclick="return guideJump(this,'top')" style="font-size:12px;color:var(--muted);text-decoration:none"><i class="fas fa-arrow-up"></i> Top</a></div>
 <div class="card-b">
-<ol class="guide-steps"><li>Open <strong>New Request</strong>. The Booking Date is filled in for you.</li><li>Fill the fields marked <strong>*</strong>: Department, Origin Port, Account (only <strong>active</strong> accounts are listed), Destination Port (different from the origin), Packaging Type, Quantity and <strong>Initial Call datetime (TBC)</strong>. MAWBs, <strong>FID</strong>, customs time, weight / volume and instructions are optional. You can also attach the <strong>Manifest</strong> here (optional &mdash; Excel .xlsx / .xlsm or CSV, up to 10&nbsp;MB); it is uploaded right after the request is created.</li><li>Click <strong>Submit Request</strong>. The request appears on the Masterlist and on Pending Allocation as <strong>Pending</strong>.</li></ol><h4 class="g-sub">Many requests at once (Excel template)</h4><ol class="guide-steps"><li>Click <strong>Download Excel template</strong> and fill one row per request. Department, Origin Port, Account, Destination Port and Packaging Type are drop-down lists (A&ndash;Z) &mdash; pick from them, or start typing to narrow the list (works in Excel for Microsoft 365, Excel on the web and Google Sheets). FID is optional; only active accounts are listed.</li><li>Row 2 (yellow) is only an example &mdash; delete it before uploading (if it is left in, it is skipped).</li><li>Choose the file and check the preview. In the <strong>Manifest (optional)</strong> column you can pick a manifest file for any ready row.</li><li>Click <strong>Create &hellip; requests</strong>. Rows with a problem (e.g. an inactive account) are explained and skipped; the others are created and their manifests uploaded &mdash; the summary says if any manifest could not be uploaded.</li></ol>
+<ol class="guide-steps"><li>Open <strong>New Request</strong>. The Booking Date is filled in for you.</li><li>Fill the fields marked <strong>*</strong>: Department, Origin Port, Account (only <strong>active</strong> accounts are listed), Destination Port (different from the origin), Packaging Type, Quantity and <strong>Initial Call datetime (TBC)</strong>. MAWBs, <strong>FID</strong>, customs time, weight / volume and instructions are optional. You can also attach the <strong>Manifest</strong> here (optional &mdash; Excel .xlsx / .xlsm or CSV, up to 10&nbsp;MB); it is uploaded right after the request is created.</li><li>Click <strong>Submit Request</strong>. The request appears on the Masterlist and on Pending Allocation as <strong>Pending</strong>. The new request number(s) stay in a green box at the top of the page until you close it or submit again; click <strong>Copy</strong> (or <strong>Copy all</strong>) to copy them.</li></ol><h4 class="g-sub">Many requests at once (Excel template)</h4><ol class="guide-steps"><li>Click <strong>Download Excel template</strong> and fill one row per request. Department, Origin Port, Account, Destination Port and Packaging Type are drop-down lists (A&ndash;Z) &mdash; pick from them, or start typing to narrow the list (works in Excel for Microsoft 365, Excel on the web and Google Sheets). FID is optional; only active accounts are listed.</li><li>Row 2 (yellow) is only an example &mdash; delete it before uploading (if it is left in, it is skipped).</li><li>Choose the file and check the preview. In the <strong>Manifest (optional)</strong> column you can pick a manifest file for any ready row.</li><li>Click <strong>Create &hellip; requests</strong>. Rows with a problem (e.g. an inactive account) are explained and skipped; the others are created and their manifests uploaded &mdash; the summary says if any manifest could not be uploaded.</li></ol>
 <div class="g-shots"><figure class="g-shot"><a href="/guide/03-new-request.jpg?v=20261201" target="_blank" rel="noopener" title="Open full size"><img src="/guide/03-new-request.jpg?v=20261201" alt="Origin and Destination side by side, Account below Origin, the two MAWBs side by side. FID and the optional Manifest file are outlined. Fields marked * are required — including Initial Call datetime (TBC)." loading="lazy"></a><figcaption><i class="fas fa-image"></i> Origin and Destination side by side, Account below Origin, the two MAWBs side by side. <strong>FID</strong> and the optional <strong>Manifest</strong> file are outlined. Fields marked * are required &mdash; including <strong>Initial Call datetime (TBC)</strong>.</figcaption></figure></div>
 </div></div>
 <div class="card" style="margin-bottom:16px;scroll-margin-top:90px" data-gid="g-ml">
@@ -1562,12 +1569,31 @@ async function waDeskToggle(cb){
   cb.checked=p==='granted';waPref('desk',cb.checked);waDeskNoteSet();
   if(cb.checked)toast('Desktop notifications are on for this browser');
 }
+// New request numbers stay on the page (selectable, with Copy) until closed or the next submit.
+function showReqCreated(nums){
+  const box=document.getElementById('reqCreated');if(!box||!nums.length)return;
+  box.innerHTML='<div class="rc-hd"><i class="fas fa-check-circle"></i> <strong>'+nums.length+' request'+(nums.length>1?'s':'')+' created</strong>'
+    +(nums.length>1?'<button type="button" class="btn btn-sm btn-o" onclick="copyReqNums(this)" data-nums="'+esc(nums.join('\n'))+'"><i class="fas fa-copy"></i> Copy all</button>':'')
+    +'<button type="button" class="rc-x" onclick="hideReqCreated()" title="Close" aria-label="Close"><i class="fas fa-times"></i></button></div>'
+    +'<div class="rc-list">'+nums.map(n=>'<span class="rc-item"><span class="rc-no">'+esc(n)+'</span><button type="button" class="btn btn-sm btn-o" onclick="copyReqNums(this)" data-nums="'+esc(n)+'" title="Copy '+esc(n)+'"><i class="fas fa-copy"></i> Copy</button></span>').join('')+'</div>';
+  box.style.display='';
+}
+function hideReqCreated(){const b=document.getElementById('reqCreated');if(b){b.style.display='none';b.innerHTML=''}}
+function copyReqNums(btn){
+  const txt=btn.dataset.nums||'';
+  const done=()=>{const o=btn.innerHTML;btn.innerHTML='<i class="fas fa-check"></i> Copied';setTimeout(()=>{btn.innerHTML=o},1500)};
+  const fallback=()=>{const ta=document.createElement('textarea');ta.value=txt;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();
+    try{document.execCommand('copy');done()}catch(e){toast('Copy failed - select the number and copy it','error')}ta.remove()};
+  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(txt).then(done,fallback);else fallback();
+}
 function toast(msg,type='ok'){
   const c=document.getElementById('toasts');
   const t=document.createElement('div');
   t.className='toast t-'+(type==='ok'?'ok':type==='error'?'err':'info');
   t.innerHTML='<i class="fas fa-'+(type==='ok'?'check-circle':type==='error'?'exclamation-circle':'info-circle')+'"></i> '+msg;
-  c.appendChild(t);setTimeout(()=>t.remove(),4000);
+  // Text can be selected; the toast stays while the mouse is over it.
+  c.appendChild(t);let tm=setTimeout(()=>t.remove(),type==='error'?8000:6000);
+  t.onmouseenter=()=>clearTimeout(tm);t.onmouseleave=()=>{tm=setTimeout(()=>t.remove(),2000)};
 }
 
 async function apiErr(res){
@@ -1797,7 +1823,7 @@ function showBulkResult(out){
   }
   h+='<div style="margin-top:10px"><a class="btn btn-o btn-sm" href="#" onclick="showPage(\'masterlist\');return false"><i class="fas fa-list-alt"></i> View Masterlist</a></div>';
   el.innerHTML=h;
-  if(out.created)toast(out.created+' request'+(out.created===1?'':'s')+' created');
+  if(out.created){toast(out.created+' request'+(out.created===1?'':'s')+' created');showReqCreated((out.results||[]).filter(x=>x.ok&&x.request_number).map(x=>x.request_number))}
 }
 function resetReqForm(){
   const f=document.getElementById('reqForm');if(f)f.reset();
@@ -1808,6 +1834,7 @@ async function submitReq(e){
   e.preventDefault();
   const rows=[...document.querySelectorAll('.req-row')];
   if(!rows.length){toast('Add at least one request','error');return}
+  hideReqCreated();
   const bodies=[],manFiles=[];
   for(let i=0;i<rows.length;i++){
     const row=rows[i],n=i+1;
@@ -1859,7 +1886,7 @@ async function submitReq(e){
       }
     }catch(err){failed++;toast('Request '+(i+1)+' failed: '+err.message,'error')}
   }
-  if(created.length)toast(created.length+' request(s) created: '+created.join(', '));
+  if(created.length){toast(created.length+' request(s) created: '+created.join(', '));showReqCreated(created)}
   if(failed){return}
   resetReqForm();
 }
