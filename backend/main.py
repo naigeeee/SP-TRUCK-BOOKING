@@ -581,6 +581,20 @@ def trip_group_rows(base):
         AND (trip_id=%s OR trip_id LIKE %s)""", (base, f"{base}-%"))
     return [r for r in rows if trip_base(r.get("trip_id")) == base]
 
+def trip_drop_started(base):
+    """True once the driver has arrived at (or unloaded / finished) any drop of the trip.
+    Until then an In Transit trip (departed) can still have its drop # rearranged."""
+    if not base:
+        return False
+    keys = ("arrived_dest_datetime", "start_unloading_datetime", "end_unloading_datetime")
+    if LOCAL_MODE:
+        rows = [r for r in _store["truck_requests"] if r.get("trip_id") and trip_base(r["trip_id"]) == base]
+    else:
+        rows = [r for r in db_q("""SELECT trip_id, status_id, arrived_dest_datetime, start_unloading_datetime,
+            end_unloading_datetime FROM truck_requests WHERE trip_id=%s OR trip_id LIKE %s""", (base, f"{base}-%"))
+            if trip_base(r.get("trip_id")) == base]
+    return any(r.get("status_id") == 4 or any(r.get(k) for k in keys) for r in rows if r.get("status_id") not in (5, 7))
+
 def trip_group_dropped(base):
     """Every member of a trip that still carries a drop number, whatever its status.
     Used to tell a number that was freed (its request went back to Pending) from one
@@ -1330,6 +1344,7 @@ def repair_trips_missing_driver():
             if not r.get("unload_scan_key"):
                 vals["unload_scan_key"] = secrets.token_hex(16)
             _write_fields(r, vals, "system: driver repair")
+        _ensure_pickup_keys(_rows_for_base(base) or [], "system: driver repair")
         fixed.append(base)
     return fixed
 
@@ -2985,6 +3000,7 @@ def list_requests(request: Request, status_id: Optional[str] = None, account_id:
         start = (page - 1) * per_page
         page_items = [dict(x) for x in reqs[start:start + per_page]]
         _mark_trip_drivers(page_items)
+        _mark_drop_reorder(page_items)
         _geo_out(page_items)
         return {"items": page_items, "total": total, "page": page, "per_page": per_page}
 
@@ -3104,8 +3120,25 @@ def list_requests(request: Request, status_id: Optional[str] = None, account_id:
     coords = get_port_coords_map()
     add_distances_to_requests(items, coords)
     _mark_trip_drivers(items)
+    _mark_drop_reorder(items)
     _geo_out(items)
     return {"items": items, "total": total, "page": page, "per_page": per_page}
+
+def _mark_drop_reorder(items):
+    """drop_reorder_ok: the Masterlist shows the drop # arrows. Allocated trips, and In Transit
+    trips (driver departed) until the driver arrives at the first drop."""
+    started = {}
+    for i in items:
+        b = trip_base(i.get("trip_id")) if i.get("trip_id") else None
+        if not b or i.get("status_id") not in (2, 3):
+            i["drop_reorder_ok"] = False
+            continue
+        if i.get("status_id") == 2:
+            i["drop_reorder_ok"] = True
+            continue
+        if b not in started:
+            started[b] = trip_drop_started(b)
+        i["drop_reorder_ok"] = not started[b]
 
 def _mark_trip_drivers(items):
     """trip_has_driver: an Allocated request whose trip has a driver on any of its
@@ -3801,7 +3834,9 @@ def _request_view_extras(r):
         pd = _driver_public(_driver_row(r["planned_driver_account_id"]))
         r["planned_driver"] = pd
     try:
-        r["override_review"] = _ov_state(trip_base(r.get("trip_id")) or f"req-{r.get('id')}")
+        _ob = trip_base(r.get("trip_id")) or f"req-{r.get('id')}"
+        _osc = _pickup_scope([r]) if trip_base(r.get("trip_id")) else None
+        r["override_review"] = _ov_state(_ob, _osc, r.get("pickup_scan_key")) if _osc is not None else _ov_state(_ob)
     except Exception:
         r["override_review"] = {"count": 0, "status": "none", "bags": [], "review": None}
     r["plate_number"] = _truck_plate(r.get("assigned_truck_id")) if r.get("assigned_truck_id") else ""
@@ -4532,10 +4567,17 @@ async def update_drop_sequence(rid: int, request: Request):
     else:
         req = db_1("SELECT assigned_truck_id, drop_sequence, status_id, trip_id FROM truck_requests WHERE id=%s", (rid,))
         if not req: raise HTTPException(404, "Request not found")
-    if req.get("status_id") != 2: raise HTTPException(400, "Drop # can only be rearranged for Allocated requests")
+    scope_vid, _ = vendor_scope(request)
+    if scope_vid is not None:
+        own = req if LOCAL_MODE else db_1("SELECT vendor_id, assigned_truck_id FROM truck_requests WHERE id=%s", (rid,))
+        if not own or not _owned_by_vendor(own, scope_vid): raise HTTPException(404, "Request not found")
     # Drop numbers run 1..n inside each trip, whether or not a truck is on it yet.
     base = trip_base(req.get("trip_id"))
+    if req.get("status_id") not in (2, 3):
+        raise HTTPException(400, "Drop # can only be rearranged for Allocated or In Transit requests")
     if not base: raise HTTPException(400, "Request not allocated to a trip")
+    if req.get("status_id") == 3 and trip_drop_started(base):
+        raise HTTPException(400, "Drop # can no longer be rearranged: the driver has already arrived at the first drop")
     rows = trip_group_rows(base)
     rows.sort(key=lambda r: (r.get("drop_sequence") or 0, r.get("id") or 0))
     if len(rows) > 1:
@@ -4552,6 +4594,12 @@ async def update_drop_sequence(rid: int, request: Request):
 # ---------------------------------------------------------------------------
 # Pending Allocations
 # ---------------------------------------------------------------------------
+
+def origin_city_key(city, port_id):
+    """Pending Allocation groups requests by origin port city: ports with the same city (any
+    case / spacing) are one group; a port with no city is a group of its own."""
+    c = re.sub(r"\s+", " ", str(city or "")).strip().lower()
+    return f"city:{c}" if c else f"port:{port_id}"
 
 RATE_FIGURE_KEYS = ("rate_per_trip", "default_rate", "estimated_cost", "actual_cost")
 
@@ -4598,7 +4646,11 @@ def list_pending(request: Request):
                 "truck_type_name": next((t["name"] for t in _store["truck_types"] if t["id"] == req.get("truck_type_id")), ""),
                 "max_capacity_kg": next((t.get("max_capacity_kg", 0) for t in _store["truck_types"] if t["id"] == req.get("truck_type_id")), 0),
                 "max_capacity_cbm": next((t.get("max_capacity_cbm", 0) for t in _store["truck_types"] if t["id"] == req.get("truck_type_id")), 0)})
-            same = [r for r in _store["truck_requests"] if r["id"] != req["id"] and r.get("origin_port_id") == req.get("origin_port_id") and r.get("status_id") == 1]
+            _pcity = {p["id"]: p.get("city") for p in _store["ports"]}
+            item["origin_city"] = _pcity.get(req.get("origin_port_id")) or ""
+            _ck = origin_city_key(_pcity.get(req.get("origin_port_id")), req.get("origin_port_id"))
+            same = [r for r in _store["truck_requests"] if r["id"] != req["id"] and r.get("status_id") == 1
+                    and origin_city_key(_pcity.get(r.get("origin_port_id")), r.get("origin_port_id")) == _ck]
             sug = []
             for sr in same:
                 try:
@@ -4609,7 +4661,7 @@ def list_pending(request: Request):
                         sug.append({"request_id": sr["id"], "request_number": sr.get("request_number", ""), "requestor_name": sr.get("requestor_name", ""), "call_datetime": str(sr.get("call_datetime", "")),
                             "packaging_type_name": next((p["name"] for p in _store["packaging_types"] if p["id"] == sr.get("packaging_type_id")), ""),
                             "quantity": sr.get("quantity", 0), "weight_kg": sr.get("weight_kg", 0), "volume_cbm": sr.get("volume_cbm", 0),
-                            "reason": f"Same origin, similar initial call time"})
+                            "reason": ("Same origin" if sr.get("origin_port_id") == req.get("origin_port_id") else "Same origin city") + ", similar initial call time"})
                 except: pass
             item["consolidation_suggestions"] = sug
             avail = [t for t in _store["trucks"] if t.get("status") in ("available", "assigned") and t.get("is_available", True)]
@@ -4660,7 +4712,7 @@ def list_pending(request: Request):
         tr.international_mawb, tr.domestic_mawb,
         tr.origin_port_id, tr.destination_port_id, tr.truck_type_id, tr.account_id, tr.department_id,
         tr.packaging_type_id, tr.quantity, tr.weight_kg, tr.volume_cbm,
-        po.name as origin_port_name, po.latitude as origin_lat, po.longitude as origin_lon,
+        po.name as origin_port_name, po.latitude as origin_lat, po.longitude as origin_lon, po.city as origin_city,
         pd.name as destination_port_name, pd.latitude as dest_lat, pd.longitude as dest_lon,
         d.name as department_name, ac.name as account_name,
         pt.name as packaging_type_name, tt.name as truck_type_name,
@@ -4676,8 +4728,10 @@ def list_pending(request: Request):
     # per-request / per-truck queries (thousands, each on a new connection) took longer
     # than the 30-second proxy limit once production had a realistic number of trucks.
     pkg_names = {p["id"]: p["name"] for p in db_q("SELECT id, name FROM packaging_types")}
-    open_pending = db_q("""SELECT id, request_number, requestor_name, call_datetime, quantity, weight_kg, volume_cbm,
-        packaging_type_id, origin_port_id FROM truck_requests WHERE status_id=1 AND call_datetime IS NOT NULL""")
+    open_pending = db_q("""SELECT tr.id, tr.request_number, tr.requestor_name, tr.call_datetime, tr.quantity, tr.weight_kg,
+        tr.volume_cbm, tr.packaging_type_id, tr.origin_port_id, po.city as origin_city
+        FROM truck_requests tr LEFT JOIN ports po ON po.id=tr.origin_port_id
+        WHERE tr.status_id=1 AND tr.call_datetime IS NOT NULL""")
     trucks = db_q("""SELECT t.id,t.plate_number,t.truck_type_id,t.vendor_id,t.status,v.name as vendor_name,tt.name as truck_type_name,t.driver_name,t.driver_phone
         FROM trucks t LEFT JOIN vendors v ON t.vendor_id=v.id LEFT JOIN truck_types tt ON t.truck_type_id=tt.id
         WHERE t.status IN ('available','assigned') AND t.is_active=1 AND t.is_available=1
@@ -4724,10 +4778,11 @@ def list_pending(request: Request):
             for o in open_pending:
                 od = _dt(o.get("call_datetime"))
                 # Same rule as before: TIMESTAMPDIFF(HOUR) counts whole hours, so within 4 h means < 5 h apart.
-                if (o["id"] != item["truck_request_id"] and o.get("origin_port_id") == item["origin_port_id"]
+                if (o["id"] != item["truck_request_id"]
+                        and origin_city_key(o.get("origin_city"), o.get("origin_port_id")) == origin_city_key(item.get("origin_city"), item["origin_port_id"])
                         and od is not None and int(abs((od - ref).total_seconds()) // 3600) <= 4):
                     same.append(o)
-        item["consolidation_suggestions"] = [{"request_id": s["id"], "request_number": s["request_number"], "requestor_name": s["requestor_name"], "call_datetime": str(s["call_datetime"]), "packaging_type_name": pkg_names.get(s["packaging_type_id"], ""), "quantity": s.get("quantity", 0), "weight_kg": s.get("weight_kg", 0), "volume_cbm": s.get("volume_cbm", 0), "reason": f"Same origin, similar initial call time"} for s in same]
+        item["consolidation_suggestions"] = [{"request_id": s["id"], "request_number": s["request_number"], "requestor_name": s["requestor_name"], "call_datetime": str(s["call_datetime"]), "packaging_type_name": pkg_names.get(s["packaging_type_id"], ""), "quantity": s.get("quantity", 0), "weight_kg": s.get("weight_kg", 0), "volume_cbm": s.get("volume_cbm", 0), "reason": ("Same origin" if s.get("origin_port_id") == item["origin_port_id"] else "Same origin city") + ", similar initial call time"} for s in same]
         avail_trucks = []
         for t in trucks:
             at = {k: t[k] for k in ("id", "plate_number", "truck_type_id", "status", "vendor_name", "truck_type_name", "driver_name", "driver_phone")}
@@ -4923,6 +4978,30 @@ async def vendor_suggestion(request: Request):
         out["message"] = "No vendor has a rate in Rate Management for this route and truck type"
     return out
 
+def _check_same_origin_city(pa_ids):
+    """Requests put on one trip must share an origin port city (several origin ports of the
+    same city become pickup stops of the trip)."""
+    keys = set()
+    for p in pa_ids:
+        try:
+            p = int(p)
+        except (TypeError, ValueError):
+            continue
+        if LOCAL_MODE:
+            pa = next((x for x in _store["pending_allocations"] if x["id"] == p), None)
+            r = next((x for x in _store["truck_requests"] if pa and x["id"] == pa.get("truck_request_id")), None)
+            if not r:
+                continue
+            port = next((x for x in _store["ports"] if x["id"] == r.get("origin_port_id")), {}) or {}
+            keys.add(origin_city_key(port.get("city"), r.get("origin_port_id")))
+        else:
+            r = db_1("""SELECT tr.origin_port_id, po.city FROM pending_allocations pa JOIN truck_requests tr
+                ON tr.id=pa.truck_request_id LEFT JOIN ports po ON po.id=tr.origin_port_id WHERE pa.id=%s""", (p,))
+            if r:
+                keys.add(origin_city_key(r.get("city"), r.get("origin_port_id")))
+    if len(keys) > 1:
+        raise HTTPException(400, "Only requests whose origin ports are in the same city can be put on one trip")
+
 @app.post("/api/pending-allocations/{pid}/allocate")
 async def allocate(pid: int, request: Request):
     user = get_user(request)
@@ -4931,6 +5010,7 @@ async def allocate(pid: int, request: Request):
     vendor_id = body.get("vendor_id")
     consolidate_pa_ids = body.get("consolidate_request_ids", [])
     if vendor_id:
+        _check_same_origin_city([pid] + list(consolidate_pa_ids or []))
         return _allocate_vendor(pid, user, body, int(vendor_id), consolidate_pa_ids)
     if not truck_id: raise HTTPException(400, "truck_id or vendor_id required")
     final_call = body.get("final_call_datetime")
@@ -5064,7 +5144,10 @@ def _trip_payload(key, rs, truck, available_trucks, drivers=None, assigned_drive
         "truck_type_id": first.get("truck_type_id"),
         "truck_type_name": first.get("truck_type_name"),
         "origin_port_id": first.get("origin_port_id"),
-        "origin_port_name": first.get("origin_port_name"),
+        # Several pickup stops (origin ports of one city): all of them, in drop order.
+        "origin_port_name": " / ".join(dict.fromkeys(x.get("origin_port_name") for x in rs if x.get("origin_port_name")))
+                            or first.get("origin_port_name"),
+        "origin_port_ids": list(dict.fromkeys(x.get("origin_port_id") for x in rs if x.get("origin_port_id"))),
         "destination_port_name": first.get("destination_port_name"),
         "final_call_datetime": first.get("final_call_datetime"),
         # No Final Call yet (it is optional at allocation): show the earliest Initial Call (TBC).
@@ -5173,7 +5256,7 @@ def trip_assignments(request: Request):
     rows = db_q("""SELECT tr.id, tr.request_number, tr.requestor_name, tr.status_id, tr.drop_sequence, tr.trip_id,
         tr.assigned_truck_id, tr.vendor_id, tr.final_call_datetime, tr.call_datetime, tr.quantity, tr.weight_kg, tr.volume_cbm,
         tr.packaging_type_id, tr.destination_port_id, tr.origin_port_id, tr.truck_type_id, tr.account_id,
-        tr.department_id, tr.driver_account_id, tr.planned_driver_account_id, tr.international_mawb, tr.domestic_mawb,
+        tr.department_id, tr.driver_account_id, tr.planned_driver_account_id, tr.international_mawb, tr.domestic_mawb, tr.fid,
         tt.name as truck_type_name, po.name as origin_port_name, pd.name as destination_port_name,
         pt.name as packaging_type_name, a.name as account_name, dp.name as department_name, COALESCE(vv.name, v.name) as vendor_name
         FROM truck_requests tr
@@ -7026,12 +7109,73 @@ def _rows_for_base(base):
     rows = db_q(_SCAN_SELECT + " WHERE tr.trip_id=%s OR tr.trip_id LIKE %s", (base, base + "-_"))
     return [r for r in rows if trip_base(r.get("trip_id")) == base]
 
-def _pickup_scans(base):
+def _pickup_scans(base, origin=None):
+    """Pickup-scanned bags of a trip; with `origin`, only those scanned at that pickup stop
+    (trips that pick up at several origin ports of one city)."""
     if not base:
         return []
     if LOCAL_MODE:
-        return [row2d(s) for s in _store["scan_pickup"] if s.get("trip_base") == base]
-    return db_q("SELECT * FROM scan_pickup_items WHERE trip_base=%s ORDER BY id", (base,))
+        out = [row2d(s) for s in _store["scan_pickup"] if s.get("trip_base") == base]
+    else:
+        out = db_q("SELECT * FROM scan_pickup_items WHERE trip_base=%s ORDER BY id", (base,))
+    if origin is not None:
+        out = [s for s in out if s.get("origin_port_id") == origin]
+    return out
+
+# --- Trips with several pickup stops ------------------------------------------------------
+# Pending Allocation groups requests by origin port CITY, so one trip can pick up at several
+# origin ports of the same city. Each origin port is a pickup stop with its own steps
+# (Arrived at pickup, pickup scan, End Loading, Depart) and its own pickup scan link; the
+# driver picks which stop to do next. A trip whose requests share one origin port works
+# exactly as before (no stop choice, one pickup scan link).
+
+def _trip_origins(rows):
+    """Origin ports of the trip's live requests (not Cancelled / Foul Trip), in drop order."""
+    base = _scan_base(rows) if rows else None
+    trip = (_rows_for_base(base) if base and not str(base).startswith("req-") else None) or rows or []
+    out = []
+    for r in _ordered(trip):
+        if r.get("status_id") in (5, 7) or not r.get("origin_port_id"):
+            continue
+        if r.get("origin_port_id") not in out:
+            out.append(r.get("origin_port_id"))
+    return out
+
+def _pickup_scope(rows):
+    """The pickup stop (origin port id) these rows are, on a trip with several pickup stops;
+    None on a trip with one origin port."""
+    if not rows:
+        return None
+    return rows[0].get("origin_port_id") if len(_trip_origins(rows)) > 1 else None
+
+def _pickup_stop_rows(rows, origin):
+    return [r for r in rows if origin is None or r.get("origin_port_id") == origin]
+
+def _ensure_pickup_keys(rows, who="system"):
+    """Each pickup stop of a multi-pickup trip has its own pickup scan link (one link per trip
+    otherwise). Keys of stops that have started are never changed."""
+    live = [r for r in rows if r.get("status_id") in (2, 3) and r.get("driver_account_id")]
+    if not live:
+        return False
+    origins = _trip_origins(rows)
+    multi = len(origins) > 1
+    groups = {}
+    for r in _ordered(live):
+        groups.setdefault(r.get("origin_port_id") if multi else None, []).append(r)
+    used, changed = set(), False
+    started = lambda rs: any(x.get("arrived_pickup_datetime") or x.get("pickup_scan_closed_at") for x in rs)
+    order = sorted(groups.items(), key=lambda kv: (not started(kv[1]), origins.index(kv[0]) if kv[0] in origins else 99))
+    for _o, rs in order:
+        # The stop keeps a key it already has, unless another stop took it first.
+        want = next((x.get("pickup_scan_key") for x in rs
+                     if x.get("pickup_scan_key") and x.get("pickup_scan_key") not in used), None) or secrets.token_hex(16)
+        used.add(want)
+        for x in rs:
+            if x.get("pickup_scan_key") != want and not (started(rs) and x.get("pickup_scan_key")):
+                _write_fields(x, {"pickup_scan_key": want}, who)
+                x["pickup_scan_key"] = want
+                changed = True
+    return changed
 
 def _unload_scans(rid):
     if LOCAL_MODE:
@@ -7054,9 +7198,9 @@ def _scan_kind_of(scans, bag):
 OV_REASON_MAX = 1000
 OV_ALERT = "override_request"
 
-def _ov_bags(base):
+def _ov_bags(base, origin=None):
     out, seen = [], set()
-    for sc in _pickup_scans(base):
+    for sc in _pickup_scans(base, origin):
         if (sc.get("scan_kind") or "original") == "override":
             b = str(sc.get("bag_id") or "")
             if b.lower() not in seen:
@@ -7064,13 +7208,19 @@ def _ov_bags(base):
                 out.append(b)
     return out
 
-def _ov_reviews(base):
+def _ov_reviews(base, key=None):
+    """Approval requests of a trip, newest first; with `key`, only those of that pickup scan
+    link (one pickup stop of a multi-pickup trip)."""
     if LOCAL_MODE:
-        return [dict(r) for r in reversed(_store.get("override_reviews", [])) if r.get("trip_base") == base]
-    try:
-        return db_q("SELECT * FROM override_reviews WHERE trip_base=%s ORDER BY id DESC", (base,))
-    except Exception:
-        return []
+        out = [dict(r) for r in reversed(_store.get("override_reviews", [])) if r.get("trip_base") == base]
+    else:
+        try:
+            out = db_q("SELECT * FROM override_reviews WHERE trip_base=%s ORDER BY id DESC", (base,))
+        except Exception:
+            out = []
+    if key:
+        out = [r for r in out if r.get("pickup_scan_key") == key]
+    return out
 
 def _ov_review(rv_id):
     if LOCAL_MODE:
@@ -7094,12 +7244,12 @@ def _ov_pub(rv):
             "decided_by_name": rv.get("decided_by_name") or "", "decided_by_email": rv.get("decided_by_email") or "",
             "decided_at": to_gmt8(rv.get("decided_at")), "reason": rv.get("reason") or ""}
 
-def _ov_state(base):
-    """Override bags of a trip and where their approval stands:
-    none (no override bags) | needed (not asked yet) | pending | approved | rejected |
-    stale (decided, but the bags changed since - ask again)."""
-    bags = _ov_bags(base) if base else []
-    revs = _ov_reviews(base) if base else []
+def _ov_state(base, origin=None, key=None):
+    """Override bags of a trip (or of one pickup stop: origin + its scan link key) and where
+    their approval stands: none (no override bags) | needed (not asked yet) | pending |
+    approved | rejected | stale (decided, but the bags changed since - ask again)."""
+    bags = _ov_bags(base, origin) if base else []
+    revs = _ov_reviews(base, key if origin is not None else None) if base else []
     rv = revs[0] if revs else None
     if not bags:
         return {"count": 0, "status": "none", "bags": [], "review": None}
@@ -7114,10 +7264,16 @@ def _ov_state(base):
 def _ov_rejected(base):
     """Bags (lower case) of the trip's latest decision when it was a rejection."""
     revs = _ov_reviews(base) if base else []
-    rv = revs[0] if revs else None
-    if rv and rv.get("status") == "rejected":
-        return {b.lower() for b in _ov_bag_list(rv)}
-    return set()
+    # The latest decision of each pickup scan link counts (one link per pickup stop).
+    out, seen_keys = set(), set()
+    for rv in revs:
+        k = rv.get("pickup_scan_key") or ""
+        if k in seen_keys:
+            continue
+        seen_keys.add(k)
+        if rv.get("status") == "rejected":
+            out |= {b.lower() for b in _ov_bag_list(rv)}
+    return out
 
 def _ov_can_decide(u):
     role = str((u or {}).get("role") or "")
@@ -7152,9 +7308,20 @@ def _ov_set_decision(rv_id, status, by_addr, by_name, reason):
     db_x("""UPDATE override_reviews SET status=%s, decided_by_email=%s, decided_by_name=%s, decided_at=%s, reason=%s
         WHERE id=%s AND status='pending'""", (status, by_addr, by_name, when, reason or None, rv_id))
 
-def _ov_note(base):
-    """Remark per override bag for the pickup scan manifest file."""
-    st = _ov_state(base)
+def _ov_note(base, rows=None):
+    """Remark per override bag for the pickup scan manifest file (each pickup stop of a
+    multi-pickup trip has its own approval)."""
+    rows = rows or _rows_for_base(base) or []
+    if len(_trip_origins(rows)) > 1:
+        out = {}
+        for o in _trip_origins(rows):
+            st_rows = [r for r in rows if r.get("origin_port_id") == o]
+            k = next((r.get("pickup_scan_key") for r in st_rows if r.get("pickup_scan_key")), None)
+            out.update(_ov_note_of(_ov_state(base, o, k)))
+        return out
+    return _ov_note_of(_ov_state(base))
+
+def _ov_note_of(st):
     rv = st.get("review") or {}
     who = rv.get("decided_by_name") or rv.get("decided_by_email") or ""
     if who and rv.get("decided_by_email") and rv.get("decided_by_email") != who:
@@ -7184,16 +7351,26 @@ def _record_scan(table, values, trip_base_val=None, rid=None, bag=None):
         # The reader filters on these keys, so they must live on the row itself.
         if table == "scan_pickup":
             values["trip_base"] = trip_base_val
+            values.setdefault("origin_port_id", None)
         values["request_id"] = rid
         values.setdefault("scanned_at", nows())
         rows.append(values)
         return True
     try:
         if table == "scan_pickup":
-            db_i("""INSERT INTO scan_pickup_items (trip_base,request_id,bag_id,scan_kind,scanned_by)
-                VALUES (%s,%s,%s,%s,%s)""", (trip_base_val, rid, values["bag_id"],
-                                             values.get("scan_kind") or "original",
-                                             values.get("scanned_by")))
+            try:
+                db_i("""INSERT INTO scan_pickup_items (trip_base,request_id,bag_id,scan_kind,scanned_by,origin_port_id)
+                    VALUES (%s,%s,%s,%s,%s,%s)""", (trip_base_val, rid, values["bag_id"],
+                                                    values.get("scan_kind") or "original",
+                                                    values.get("scanned_by"), values.get("origin_port_id")))
+            except Exception as e:
+                if "origin_port_id" not in str(e):
+                    raise
+                # V55 not applied yet: record the bag without its pickup stop.
+                db_i("""INSERT INTO scan_pickup_items (trip_base,request_id,bag_id,scan_kind,scanned_by)
+                    VALUES (%s,%s,%s,%s,%s)""", (trip_base_val, rid, values["bag_id"],
+                                                 values.get("scan_kind") or "original",
+                                                 values.get("scanned_by")))
         else:
             db_i("""INSERT INTO scan_unload_items (request_id,bag_id,scan_kind,scanned_by)
                 VALUES (%s,%s,%s,%s)""", (rid, values["bag_id"],
@@ -7266,7 +7443,7 @@ def _pickup_manual_ids(rows, scans=None):
     uploaded and no bag scanned for them. A scanned bag that is tied to no request could
     belong to any request without a manifest, so it blocks them all."""
     if scans is None:
-        scans = _pickup_scans(_scan_base(rows))
+        scans = _pickup_scans(_scan_base(rows), _pickup_scope(rows))
     rejected = _ov_rejected(_scan_base(rows))
     # A bag tied to no request blocks typed counts - unless the office rejected it (override).
     loose = any(not s.get("request_id") and not ((s.get("scan_kind") or "") == "override"
@@ -7307,8 +7484,9 @@ def _scan_summary(kind, rows, key, trip_rows=None):
     base = _scan_base(rows)
     closed_field = "pickup_scan_closed_at" if kind == "pickup" else "unload_scan_closed_at"
     closed = next((r.get(closed_field) for r in rows if r.get(closed_field)), None)
+    scope = _pickup_scope(rows) if kind == "pickup" else None
     if kind == "pickup":
-        scans = _pickup_scans(base)
+        scans = _pickup_scans(base, scope)      # one pickup stop of a multi-pickup trip: its own bags
         expected = _expected_pickup_ids(rows)
     else:
         # One unloading screen can cover a whole stop (several drops, same destination).
@@ -7339,7 +7517,11 @@ def _scan_summary(kind, rows, key, trip_rows=None):
         mode = "manifest" if exp_set else "free"
         manual_ids = set(_pickup_manual_ids(rows, scans))
         extra["manual_count_ids"] = sorted(manual_ids)
-        extra["override_review"] = _ov_state(base)
+        extra["override_review"] = _ov_state(base, scope, key)
+        if scope is not None:
+            extra["pickup_stop"] = {"origin_port_id": scope,
+                                    "origin_port_name": rows[0].get("origin_port_name") or "",
+                                    "stops": len(_trip_origins(rows))}
     else:
         started = all(x.get("arrived_dest_datetime") for x in rows)
         mode = "pickup"
@@ -7799,6 +7981,7 @@ def _trip_detail(driver, rows):
             "fid": r.get("fid") or "",
             "final_call_datetime": to_gmt8(r.get("final_call_datetime")),
             "origin_port_name": r.get("origin_port_name") or "",
+            "origin_port_id": r.get("origin_port_id"),
             "destination_port_name": r.get("destination_port_name") or "",
             "quantity": r.get("quantity"), "weight_kg": r.get("weight_kg"),
             "volume_cbm": r.get("volume_cbm"),
@@ -7825,8 +8008,47 @@ def _trip_detail(driver, rows):
             "unload_manual_count": r.get("unload_manual_count"),
             "attachments": _scan_att_list(r.get("id"), driver),
         })
+    # Pickup stops (one per origin port) of a trip that picks up at several ports of one city.
+    origins = _trip_origins(all_rows)
+    pickups, cur_pickup, focus = [], None, None
+    if len(origins) > 1:
+        cur_pickup = _current_pickup(rows)
+        for o in origins:
+            st = [r for r in _ordered(rows) if r.get("origin_port_id") == o]
+            if not st:
+                continue
+            sk = next((r.get("pickup_scan_key") for r in st if r.get("pickup_scan_key")), None)
+            sexp = _expected_pickup_ids(st)
+            sclosed = next((r.get("pickup_scan_closed_at") for r in st if r.get("pickup_scan_closed_at")), None)
+            pickups.append({
+                "origin_port_id": o, "origin_port_name": st[0].get("origin_port_name") or "",
+                "key": sk, "request_ids": [r.get("id") for r in st],
+                "request_numbers": [r.get("request_number") for r in st],
+                "arrived": bool(any(r.get("arrived_pickup_datetime") for r in st)),
+                "arrived_at": to_gmt8(next((r.get("arrived_pickup_datetime") for r in st if r.get("arrived_pickup_datetime")), None)),
+                "end_loading": all(r.get("end_loading_datetime") for r in st),
+                "departed": all(r.get("status_id") == 3 for r in st),
+                "current": o == cur_pickup,
+                "mode": "manifest" if sexp else "free",
+                "expected_count": (len(sexp) if sexp else None),
+                "scanned_count": len(_pickup_scans(base, o)),
+                "closed": bool(sclosed), "closed_at": to_gmt8(sclosed),
+                "remarks": next((r.get("pickup_remarks") for r in st if r.get("pickup_remarks")), None)})
+        # The single "pickup" block shows the stop in progress (else the next one to do).
+        focus = next((p for p in pickups if p["current"]), None) or next((p for p in pickups if not p["departed"]), None) \
+            or (pickups[-1] if pickups else None)
+        if focus:
+            frows = [r for r in rows if r.get("origin_port_id") == focus["origin_port_id"]]
+            pk = focus["key"]
+            closed = next((r.get("pickup_scan_closed_at") for r in frows if r.get("pickup_scan_closed_at")), None)
+            expected = _expected_pickup_ids(frows)
+            scans = _pickup_scans(base, focus["origin_port_id"])
     fcs = [to_gmt8(r.get("final_call_datetime")) for r in rows if r.get("final_call_datetime")]
     return {"trip_id": base, "status_id": 3 if any(r.get("status_id") == 3 for r in rows) else 2,
+            "multi_pickup": len(pickups) > 1,
+            "pickups": pickups,
+            "current_pickup": cur_pickup,
+            "all_departed": all(r.get("status_id") == 3 for r in rows),
             "final_call_datetime": min(fcs) if fcs else None,
             "driver": _driver_public(driver),
             "in_progress": _trip_started(rows),
@@ -7837,7 +8059,10 @@ def _trip_detail(driver, rows):
                        "expected_count": (len(expected) if expected else None),
                        "scanned_count": len(scans),
                        "closed": bool(closed), "closed_at": to_gmt8(closed),
-                       "remarks": next((r.get("pickup_remarks") for r in all_rows if r.get("pickup_remarks")), None)},
+                       "origin_port_id": (focus or {}).get("origin_port_id") if pickups else None,
+                       "origin_port_name": (focus or {}).get("origin_port_name") if pickups else None,
+                       "remarks": (focus or {}).get("remarks") if pickups else
+                       next((r.get("pickup_remarks") for r in all_rows if r.get("pickup_remarks")), None)},
             "requests": reqs}
 
 def _driver_active_rows(driver):
@@ -7885,6 +8110,47 @@ def scan_trips(request: Request):
         g["locked_by"] = busy if g["locked"] else None
     return out
 
+def _origin_name(rows, origin):
+    return next((r.get("origin_port_name") for r in rows if r.get("origin_port_id") == origin and r.get("origin_port_name")), "") or "this pickup"
+
+def _current_pickup(rows):
+    """Multi-pickup trip: the pickup stop the driver has arrived at but not left yet."""
+    for o in _trip_origins(rows):
+        st = [r for r in rows if r.get("origin_port_id") == o and r.get("status_id") == 2]
+        if st and any(r.get("arrived_pickup_datetime") for r in st):
+            return o
+    return None
+
+def _pickup_stop_for(rows, body, arriving=False):
+    """The requests a pickup step (Arrived at pickup / End Loading / Depart) applies to.
+    One origin port: the whole trip, as before. Several (same city): the stop the driver
+    chose (origin_port_id) for Arrived at pickup, else the stop in progress."""
+    origins = _trip_origins(rows)
+    if len(origins) <= 1:
+        return rows, None
+    want = (body or {}).get("origin_port_id")
+    try:
+        want = int(want) if want not in (None, "") else None
+    except (TypeError, ValueError):
+        raise HTTPException(400, "Invalid pickup")
+    if want is not None and want not in origins:
+        raise HTTPException(400, "That pickup is not on this trip")
+    cur = _current_pickup(rows)
+    if arriving:
+        if cur is not None and cur != want:
+            raise HTTPException(409, f"Finish the pickup at {_origin_name(rows, cur)} (End Loading and Depart) before arriving at another pickup")
+        if want is None:
+            raise HTTPException(400, {"code": "choose_pickup",
+                                      "detail": "This trip picks up at several origin ports - choose which pickup you are arriving at"})
+        stop = [r for r in rows if r.get("origin_port_id") == want and r.get("status_id") == 2]
+        if not stop:
+            raise HTTPException(409, f"The pickup at {_origin_name(rows, want)} is already done")
+        return stop, want
+    o = want if want is not None else cur
+    if o is None:
+        raise HTTPException(400, "Complete Step 1 (Arrived at pickup) first")
+    return [r for r in rows if r.get("origin_port_id") == o], o
+
 @app.post("/api/scan/trips/{base}/pickup-arrival")
 async def scan_pickup_arrival(base: str, request: Request):
     driver = get_driver(request)
@@ -7893,8 +8159,11 @@ async def scan_pickup_arrival(base: str, request: Request):
     rows = _driver_trip_rows(driver, base)
     if all(r.get("status_id") != 2 for r in rows):
         raise HTTPException(400, "This trip has already left")
-    if _trip_started(rows):
-        raise HTTPException(409, "Arrived at pickup is already recorded for this trip")
+    stop, origin = _pickup_stop_for(rows, body, arriving=True)
+    first_pickup = not _trip_started(rows)
+    if _trip_started(stop):
+        raise HTTPException(409, "Arrived at pickup is already recorded for this trip" if origin is None else
+                            f"Arrived at pickup is already recorded for {_origin_name(rows, origin)}")
     busy = _busy_trip(driver, except_base=_scan_base(rows))
     if busy:
         raise HTTPException(409, f"Finish trip {busy} (every step up to the last drop) before starting another trip")
@@ -7903,11 +8172,13 @@ async def scan_pickup_arrival(base: str, request: Request):
     late = str(body.get("late_reason") or "").strip()
     if late:
         late = late[:LATE_REASON_MAX]
-    if fc and nows() > fc and not late:
+    # The Final Call is the trip's first pickup: a late reason is asked only there.
+    if first_pickup and fc and nows() > fc and not late:
         raise HTTPException(409, {"code": "late_required",
                                   "detail": "This trip is past its Final Call time - record why the arrival is late",
                                   "final_call": fc})
-    _set_milestones([r for r in rows if r.get("status_id") == 2], "arrived_pickup_datetime",
+    _ensure_pickup_keys(_rows_for_base(_scan_base(rows)) or rows, driver.get("username"))
+    _set_milestones([r for r in stop if r.get("status_id") == 2], "arrived_pickup_datetime",
                     driver.get("username"))
     if late:
         for r in rows:
@@ -7918,10 +8189,17 @@ async def scan_pickup_arrival(base: str, request: Request):
 @app.post("/api/scan/trips/{base}/end-loading")
 async def scan_end_loading(base: str, request: Request):
     driver = get_driver(request)
+    try:
+        body = await request.json() or {}
+    except Exception:
+        body = {}
     await _geo_begin(request)
     rows = [r for r in _driver_trip_rows(driver, base) if r.get("status_id") == 2]
     if not rows:
         raise HTTPException(400, "This trip has already left")
+    rows, _o = _pickup_stop_for(rows, body if isinstance(body, dict) else {})
+    if not rows:
+        raise HTTPException(400, "This pickup has already left")
     if not _trip_started(rows):
         raise HTTPException(400, "Complete Step 1 (Arrived at pickup) first")
     if not any(r.get("pickup_scan_closed_at") for r in rows):
@@ -7943,11 +8221,14 @@ def _heal_pickup_times(rows, base, who):
     again, so the driver is never stuck (11ELEVEN-00174 could not Depart; CORE-00147 could not
     finish its last drop). Returns how many requests were corrected."""
     trip = _rows_for_base(base) or rows
+    multi = len(_trip_origins(trip)) > 1
     fixed = 0
     for r in rows:
         vals = {}
+        # Several pickup stops: each stop has its own pickup times.
+        peers = [x for x in trip if not multi or x.get("origin_port_id") == r.get("origin_port_id")]
         for f in PICKUP_MILESTONES:
-            known = sorted(_dtk(x.get(f)) for x in trip if x.get(f) and x.get("id") != r.get("id"))
+            known = sorted(_dtk(x.get(f)) for x in peers if x.get(f) and x.get("id") != r.get("id"))
             if not known:
                 continue
             ref = known[0]
@@ -7963,9 +8244,16 @@ def _heal_pickup_times(rows, base, who):
 @app.post("/api/scan/trips/{base}/depart")
 async def scan_depart(base: str, request: Request):
     driver = get_driver(request)
+    try:
+        body = await request.json() or {}
+    except Exception:
+        body = {}
     rows = [r for r in _driver_trip_rows(driver, base) if r.get("status_id") == 2]
     if not rows:
         raise HTTPException(400, "This trip has already left")
+    rows, _o = _pickup_stop_for(rows, body if isinstance(body, dict) else {})
+    if not rows:
+        raise HTTPException(400, "This pickup has already left")
     if any(r.get("end_loading_datetime") for r in rows):
         # End Loading was tapped for the trip: requests that lost the time get it back.
         _heal_pickup_times(rows, base, driver.get("username"))
@@ -8113,6 +8401,11 @@ def _check_drop_turn(rows, target):
     current stop (same destination, back to back) are worked together."""
     if target.get("status_id") != 3:
         raise HTTPException(400, "Complete Step 4 (Depart) before working on the drops")
+    left = [r for r in rows if r.get("status_id") == 2]
+    if left:
+        # Multi-pickup trip: every pickup stop is done (Depart) before the first drop.
+        names = ", ".join(dict.fromkeys(r.get("origin_port_name") or "" for r in left if r.get("origin_port_name")))
+        raise HTTPException(400, "Finish every pickup first" + (f" ({names} still to pick up)" if names else "") + " - then the drops")
     stops = _stops(rows) if rows else []
     first = stops[0][0] if stops else None
     if first and not any(x.get("id") == target.get("id") for x in stops[0]):
@@ -8223,7 +8516,8 @@ async def scan_pickup_post(key: str, request: Request):
     if owner is None and len(rows) == 1:
         owner = rows[0]
     ok = _record_scan("scan_pickup",
-                      {"bag_id": bag, "scan_kind": kind, "scanned_by": actor},
+                      {"bag_id": bag, "scan_kind": kind, "scanned_by": actor,
+                       "origin_port_id": _pickup_scope(rows)},     # the pickup stop (multi-pickup trips)
                       trip_base_val=base, rid=(owner or {}).get("id"), bag=bag)
     if not ok:
         return {"result": "duplicate", "bag_id": bag,
@@ -8257,7 +8551,7 @@ async def scan_pickup_remove(key: str, request: Request):
     if not bag:
         raise HTTPException(400, "No bag ID given")
     base = _scan_base(rows)
-    hit = next((s for s in _pickup_scans(base) if str(s.get("bag_id") or "").lower() == bag.lower()), None)
+    hit = next((s for s in _pickup_scans(base, _pickup_scope(rows)) if str(s.get("bag_id") or "").lower() == bag.lower()), None)
     if not hit:
         raise HTTPException(404, "That bag is not on the scan list")
     if LOCAL_MODE:
@@ -8310,14 +8604,24 @@ async def scan_override_request(key: str, request: Request):
     if any(r.get("pickup_scan_closed_at") for r in rows):
         raise HTTPException(409, "The pickup scan has already ended")
     base = _scan_base(rows)
-    st = _ov_state(base)
+    scope = _pickup_scope(rows)
+    st = _ov_state(base, scope, key)
     if not st["count"]:
         return st
     if st["status"] in ("needed", "stale"):
         rv_id = _ov_create(base, key, st["bags"], driver.get("username") or "driver")
         alert_override(base, rv_id)
-        st = _ov_state(base)
+        st = _ov_state(base, scope, key)
     return st
+
+def _ov_state_of_review(rv):
+    """Approval state of the pickup stop an approval request belongs to."""
+    base = rv.get("trip_base")
+    rows = _rows_for_base(base) or []
+    key = rv.get("pickup_scan_key")
+    st_rows = [r for r in rows if key and r.get("pickup_scan_key") == key]
+    scope = _pickup_scope(st_rows) if st_rows else None
+    return _ov_state(base, scope, key) if scope is not None else _ov_state(base)
 
 def _ov_detail(rv, u):
     out = _ov_pub(rv)
@@ -8328,7 +8632,7 @@ def _ov_detail(rv, u):
                 "request_numbers": [r.get("request_number") for r in _ordered(rows)],
                 "request_id": lead.get("id"), "driver": d,
                 "vendor_name": _alert_vendor_name(lead) if lead else "",
-                "is_current": ((_ov_state(rv.get("trip_base")).get("review") or {}).get("id") == rv.get("id")),
+                "is_current": ((_ov_state_of_review(rv).get("review") or {}).get("id") == rv.get("id")),
                 "can_decide": _ov_can_decide(u) and rv.get("status") == "pending"})
     return out
 
@@ -8385,7 +8689,7 @@ async def scan_pickup_end(key: str, request: Request):
         raise HTTPException(403, "Only the trip's driver, signed in on the scanning app, can end the pickup scan")
     if any(r.get("pickup_scan_closed_at") for r in rows):
         return _scan_summary("pickup", rows, key)
-    ovs = _ov_state(_scan_base(rows))
+    ovs = _ov_state(_scan_base(rows), _pickup_scope(rows), key)
     if ovs["count"] and ovs["status"] not in ("approved", "rejected"):
         raise HTTPException(409, {"code": "override_pending",
                                   "detail": f"{ovs['count']} bag(s) not on the manifest are waiting for the office's approval"
@@ -8803,6 +9107,9 @@ def _assign_driver_core(u, vid, trip_id, did, rows=None):
         if not r.get("unload_scan_key"):
             vals["unload_scan_key"] = secrets.token_hex(16)
         _write_fields(r, vals, u.get("email", ""))
+    if rows:
+        # Several origin ports (same city): one pickup scan link per pickup stop.
+        _ensure_pickup_keys(_rows_for_base(base) or [], u.get("email", ""))
     if rows and prev_drivers != {did}:
         # Google Chat: a new driver on this trip (not a repeat save of the same driver).
         alert_trip("driver_assigned", _scan_base(rows),
@@ -9174,7 +9481,7 @@ def download_pickup_scan(base: str, request: Request, format: str = "xlsx"):
         for us in _unload_scans(r.get("id")):
             placed.setdefault(str(us.get("bag_id") or "").lower(), r)
     return _scan_csv(rows, scans, expected, f"{label}-pickup", fmt=format, placed=placed,
-                     notes=_ov_note(_scan_base(rows)))
+                     notes=_ov_note(_scan_base(rows), rows))
 
 @app.get("/api/requests/{rid}/unload-scan/download")
 def download_unload_scan(rid: int, request: Request, format: str = "xlsx"):

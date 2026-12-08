@@ -469,8 +469,8 @@ body.scan-mode .layout{display:none}
 <div class="pg-hdr"><h1><i class="fas fa-clock" style="color:var(--warn)"></i> Pending Allocation to Vendors</h1></div>
 <details class="card pend-howto" id="pendHowto" open style="margin-bottom:16px" ontoggle="try{localStorage.setItem('pendHowtoClosed',this.open?'':'1')}catch(e){}"><summary class="card-h" style="cursor:pointer;list-style:none"><h3><i class="fas fa-route"></i> How this page works <span style="font-weight:400;font-size:12px;color:var(--muted)">(click to show / hide)</span></h3></summary><div class="card-b">
 <ol class="guide-steps" style="margin:0">
-<li><strong>Find the requests</strong> &mdash; use the filters below (Request #, MAWB, Account, Destination, Department, Origin, Initial Call dates). Requests are grouped by <strong>Origin</strong>, then by Initial Call time window.</li>
-<li><strong>Tick the requests</strong> that go on one truck (all from the same origin). The <span style="color:#16A34A;font-weight:600">green</span> / <span style="color:#D97706;font-weight:600">yellow</span> boxes suggest requests that fit one truck &mdash; <strong>Select these</strong> ticks them for you.</li>
+<li><strong>Find the requests</strong> &mdash; use the filters below (Request #, MAWB, Account, Destination, Department, Origin City, Origin, Initial Call dates). Requests are grouped by <strong>origin port city</strong> (every origin port of that city together), then by Initial Call time window. Click a <strong>request #</strong> to view / edit the request.</li>
+<li><strong>Tick the requests</strong> that go on one truck (origin ports in the same city &mdash; each origin port becomes a pickup stop for the driver). The <span style="color:#16A34A;font-weight:600">green</span> / <span style="color:#D97706;font-weight:600">yellow</span> boxes suggest requests that fit one truck &mdash; <strong>Select these</strong> ticks them for you.</li>
 <li>In <strong>Route to Vendor</strong> (it opens below once something is ticked): set the drop order, choose the <strong>Truck Type</strong>, then the <strong>Vendor</strong> &mdash; the suggested vendor is picked for you, and you may choose another.</li>
 <li><strong>Final Call Datetime</strong> is optional &mdash; leave it blank if it is not confirmed yet; the trip then shows its <strong>Initial Call Datetime (TBC)</strong>.</li>
 <li>Click <strong>Allocate to Vendor</strong>. The trip moves to <strong>Vendor Truck Assignment</strong>, where the vendor assigns a driver.</li>
@@ -481,6 +481,7 @@ body.scan-mode .layout{display:none}
 <div class="fg2"><label>Account</label><select class="f-input" id="pendAcct" onchange="renderPend()"></select></div>
 <div class="fg2"><label>Destination</label><select class="f-input" id="pendDst" onchange="renderPend()"></select></div>
 <div class="fg2"><label>Department</label><select class="f-input" id="pendDept" onchange="renderPend()"></select></div>
+<div class="fg2"><label>Origin City</label><select class="f-input" id="pendCity" onchange="renderPend()"></select></div>
 <div class="fg2"><label>Origin</label><select class="f-input" id="pendOrg" onchange="renderPend()"></select></div>
 <div class="fg2"><label>Initial Call From</label><input type="date" class="f-input" id="pendCallFrom" onchange="renderPend()"></div>
 <div class="fg2"><label>Initial Call To</label><input type="date" class="f-input" id="pendCallTo" onchange="renderPend()"></div>
@@ -621,11 +622,12 @@ body.scan-mode .layout{display:none}
 <div class="pg-hdr"><h1><i class="fas fa-truck-pickup" style="color:var(--pri)"></i> Vendor Truck Assignment</h1><div class="acts"><button class="btn btn-o" onclick="loadVT()"><i class="fas fa-sync-alt"></i> Refresh</button></div></div>
 <div id="vtNotice" style="display:none;margin-bottom:14px"></div>
 <div class="card" style="margin-bottom:14px"><div class="card-b"><div class="fb" style="flex-wrap:wrap;gap:8px;align-items:flex-end">
-<div class="fg2 vt-adm"><label>Department</label><select class="f-input" id="vtDept" onchange="renderVT()"></select></div>
+<div class="fg2"><label>Search</label><input type="search" class="f-input" id="vtSearch" placeholder="Request #, Int / Dom MAWB, FID" oninput="vtSearchChanged()" style="min-width:220px"></div>
+<div class="fg2"><label>Department</label><select class="f-input" id="vtDept" onchange="renderVT()"></select></div>
 <div class="fg2 vt-adm"><label>Truck Vendor</label><select class="f-input" id="vtVendor" onchange="renderVT()"></select></div>
 <div class="fg2"><label>Truck Type</label><select class="f-input" id="vtTT" onchange="renderVT()"></select></div>
 <div class="fg2"><label>Origin</label><select class="f-input" id="vtOrg" onchange="renderVT()"></select></div>
-<div class="fg2"><label>Call datetime</label><select class="f-input" id="vtCallBy" onchange="renderVT()"><option value="any">-- All trips --</option><option value="final">Has Final Call</option><option value="initial">Initial Call (TBC) only &ndash; no Final Call yet</option></select></div>
+<div class="fg2"><label>Call datetime</label><select class="f-input" id="vtCallBy" onchange="renderVT()"><option value="final">Has Final Call</option><option value="initial">Initial Call (TBC) only &ndash; no Final Call yet</option></select></div>
 <button class="btn btn-o btn-sm" onclick="vtClearFilters()"><i class="fas fa-times"></i> Clear filters</button>
 <span id="vtCount" style="font-size:12.5px;color:var(--muted)"></span>
 </div></div></div>
@@ -667,7 +669,7 @@ body.scan-mode .layout{display:none}
 <div class="card" style="margin-bottom:16px;scroll-margin-top:90px" data-gid="g-pending">
 <div class="card-h"><h3><i class="fas fa-clock"></i> 5. Allocating requests to vendors</h3><a href="javascript:void(0)" onclick="return guideJump(this,'top')" style="font-size:12px;color:var(--muted);text-decoration:none"><i class="fas fa-arrow-up"></i> Top</a></div>
 <div class="card-b">
-<ol class="guide-steps"><li>Open <strong>Pending Allocation to Vendors</strong>. The short <strong>How this page works</strong> box at the top repeats these steps. Narrow the list with the filters: <strong>Request #</strong> (type part of the truck request number), MAWB, <strong>Account</strong>, <strong>Destination</strong>, <strong>Department</strong>, <strong>Origin</strong> and the <strong>Initial Call</strong> date range. The dropdown filters let you tick several options. Requests are grouped by origin port and Initial Call time; each card shows the Account.</li><li>Tick the requests that should go on one truck (same origin only), or click <strong>Select these</strong> on a <strong>Consolidation suggestion</strong> (green when the truck would be over 85% full). Each suggestion lists its requests by <strong>International / Domestic MAWB</strong>: requests with the same MAWB appear together below it.</li><li><strong>Step 1 &ndash; Drop order:</strong> suggested nearest-first from the origin; change the numbers if needed. Drop 1 is the main destination.</li><li><strong>Step 2 &ndash; Truck type:</strong> the Trip Utilisation box shows how full the truck is (<span style="color:#DC2626">red &lt;70%</span>, <span style="color:#D97706">yellow 70&ndash;85%</span>, <span style="color:#16A34A">green &gt;85%</span>).</li><li><strong>Step 3 &ndash; Vendor:</strong> the vendor with the lowest rate for this trip is <strong>suggested and pre-selected</strong> (no rate amounts are shown). You may pick another vendor.</li><li><strong>Step 4 &ndash; Final Call datetime</strong> is <strong>optional</strong>: leave it blank if it is not confirmed yet &mdash; the trip then shows its <strong>Initial Call datetime (TBC)</strong> (set it later on <strong>Vendor Truck Assignment</strong> &rarr; <strong>Set Final Call</strong>, or in Masterlist &rarr; Edit). Click <strong>Allocate to Vendor</strong>. The requests get a Trip ID and drop numbers and leave this page.</li></ol>
+<ol class="guide-steps"><li>Open <strong>Pending Allocation to Vendors</strong>. The short <strong>How this page works</strong> box at the top repeats these steps. Narrow the list with the filters: <strong>Request #</strong> (type part of the truck request number), MAWB, <strong>Account</strong>, <strong>Destination</strong>, <strong>Department</strong>, <strong>Origin City</strong>, <strong>Origin</strong> and the <strong>Initial Call</strong> date range. The dropdown filters let you tick several options. Requests are grouped by <strong>origin port city</strong> (the header lists that city&rsquo;s origin ports) and Initial Call time; each card shows the Account and its own Origin Port. Click the <strong>request #</strong> to open the same Edit window as on the Masterlist; saving refreshes this page.</li><li>Tick the requests that should go on one truck (origin ports in the same city; a trip with several origin ports gets one pickup stop per port in the scanning app), or click <strong>Select these</strong> on a <strong>Consolidation suggestion</strong> (green when the truck would be over 85% full). Each suggestion lists its requests by <strong>International / Domestic MAWB</strong>: requests with the same MAWB appear together below it.</li><li><strong>Step 1 &ndash; Drop order:</strong> suggested nearest-first from the origin; change the numbers if needed. Drop 1 is the main destination.</li><li><strong>Step 2 &ndash; Truck type:</strong> the Trip Utilisation box shows how full the truck is (<span style="color:#DC2626">red &lt;70%</span>, <span style="color:#D97706">yellow 70&ndash;85%</span>, <span style="color:#16A34A">green &gt;85%</span>).</li><li><strong>Step 3 &ndash; Vendor:</strong> the vendor with the lowest rate for this trip is <strong>suggested and pre-selected</strong> (no rate amounts are shown). You may pick another vendor.</li><li><strong>Step 4 &ndash; Final Call datetime</strong> is <strong>optional</strong>: leave it blank if it is not confirmed yet &mdash; the trip then shows its <strong>Initial Call datetime (TBC)</strong> (set it later on <strong>Vendor Truck Assignment</strong> &rarr; <strong>Set Final Call</strong>, or in Masterlist &rarr; Edit). Click <strong>Allocate to Vendor</strong>. The requests get a Trip ID and drop numbers and leave this page.</li></ol>
 <div class="guide-tip"><i class="fas fa-lightbulb"></i> To undo, open the request on the Masterlist, Edit, and set the status back to <strong>Pending</strong> (its driver and scan links are removed with it). To move a trip to another vendor, use <strong>Switch Vendor</strong> on Vendor Truck Assignment instead.</div>
 <div class="g-shots"><figure class="g-shot"><a href="/guide/05-pending.jpg?v=20261201" target="_blank" rel="noopener" title="Open full size"><img src="/guide/05-pending.jpg?v=20261201" alt="The How this page works steps, the filters, and a consolidation suggestion — Select these ticks the requests for you." loading="lazy"></a><figcaption><i class="fas fa-image"></i> The <strong>How this page works</strong> steps, the filters, and a consolidation suggestion &mdash; <strong>Select these</strong> ticks the requests for you.</figcaption></figure><figure class="g-shot"><a href="/guide/05b-vendor-suggestion.jpg?v=20261201" target="_blank" rel="noopener" title="Open full size"><img src="/guide/05b-vendor-suggestion.jpg?v=20261201" alt="The suggested vendor (lowest rate for this trip) is pre-selected, and the Final Call is optional (both outlined)." loading="lazy"></a><figcaption><i class="fas fa-image"></i> The suggested vendor (lowest rate for this trip) is pre-selected, and the <strong>Final Call</strong> is optional (both outlined).</figcaption></figure></div>
 </div></div>
@@ -680,7 +682,7 @@ body.scan-mode .layout{display:none}
 <div class="card" style="margin-bottom:16px;scroll-margin-top:90px" data-gid="g-vt">
 <div class="card-h"><h3><i class="fas fa-truck-pickup"></i> 7. Vendor Truck Assignment</h3><a href="javascript:void(0)" onclick="return guideJump(this,'top')" style="font-size:12px;color:var(--muted);text-decoration:none"><i class="fas fa-arrow-up"></i> Top</a></div>
 <div class="card-b">
-<ol class="guide-steps"><li>Shows every trip that still needs a driver, with all its drops and MAWBs, and its Final Call &mdash; or its <strong>Initial Call datetime (TBC)</strong> when no Final Call is set yet, shown as a range from the earliest to the latest drop. The <strong>Initial Call (TBC)</strong> column shows each request&rsquo;s own.</li><li>Filter by <strong>Department</strong>, <strong>Truck Vendor</strong>, <strong>Truck Type</strong> and <strong>Origin</strong> (vendors see Truck Type and Origin), and by <strong>Call datetime</strong>: <em>Has Final Call</em> (trips with a Final Call set) or <em>Initial Call (TBC) only</em> (trips with no Final Call yet).</li><li><strong>Set Final Call</strong> / <strong>Edit Final Call</strong> (internal users with this page &mdash; not vendors): click it on a trip, pick the date and time and click <strong>Save Final Call</strong>. It applies to every request on the trip, and can be set or changed until a driver is assigned.</li><li>Each trip shows its <strong>Truck Utilisation</strong>: the trip&rsquo;s quantity (in base units) against the truck type&rsquo;s capacity &mdash; green above 85%, yellow 70&ndash;85%, red below 70%.</li><li>Vendors pick a Driver / Fleet account for each trip and click <strong>Assign Driver</strong> (see the User Guide for Vendors). A trip <strong>with a Final Call</strong> goes to the driver app at once and leaves this page. A trip with <strong>no Final Call yet</strong> keeps the driver as <strong>Driver (planned)</strong>: it stays here, the vendor can change the driver any time, and saving the Final Call sends the trip to that driver&rsquo;s app (if the driver can no longer take it &mdash; e.g. the account was switched off &mdash; you are told and the vendor picks again).</li><li><strong>Switch Vendor</strong> (internal users, before a driver has the trip): choose the new vendor and type the <strong>reason</strong> (required). The planned driver, truck plate # and trip ID are removed; a <strong>new trip ID</strong> with the new vendor&rsquo;s prefix replaces the old one on every page (e.g. Masterlist), and the estimated cost uses the new vendor&rsquo;s rates.</li><li><strong>Change Truck Type</strong> (internal users, trips with no Final Call yet): pick the new type &mdash; each option shows the truck utilisation it would have. Below <strong>85%</strong> a warning pop-up asks you to confirm. The new truck type shows on every page (e.g. Masterlist) and the estimated cost is recalculated; a planned driver whose truck is another type is removed.</li><li>Every vendor switch and truck type change (with the reason) is listed under <strong>Trip changes</strong> when you <strong>View</strong> the request on the Masterlist. Vendors do not see the reasons.</li><li><strong>Cancel Trip</strong> (Admin / Master Admin, only before a driver is assigned): after you confirm in the pop-up, every request on the trip goes from Allocated back to <strong>Pending</strong> &mdash; its trip ID, vendor, truck type, drop order, Final Call and estimated cost are removed &mdash; and it appears again on Pending Allocation to Vendors.</li><li>The trip then shows the driver and truck plate on the Masterlist. It stays <strong>Allocated</strong> until the driver taps <strong>Depart</strong> in the scanning app.</li></ol>
+<ol class="guide-steps"><li>Shows every trip that still needs a driver, with all its drops and MAWBs, and its Final Call &mdash; or its <strong>Initial Call datetime (TBC)</strong> when no Final Call is set yet, shown as a range from the earliest to the latest drop. The <strong>Initial Call (TBC)</strong> column shows each request&rsquo;s own.</li><li><strong>Search</strong> by request #, international MAWB, domestic MAWB or FID (several terms separated by commas or spaces match any of them).</li><li>Filter by <strong>Department</strong>, <strong>Truck Vendor</strong>, <strong>Truck Type</strong> and <strong>Origin</strong> (vendors see Department, Truck Type and Origin), and by <strong>Call datetime</strong>: <em>Has Final Call</em> (trips with a Final Call set) or <em>Initial Call (TBC) only</em> (trips with no Final Call yet). Every dropdown filter lets you tick several options.</li><li><strong>Set Final Call</strong> / <strong>Edit Final Call</strong> (internal users with this page &mdash; not vendors): click it on a trip, pick the date and time and click <strong>Save Final Call</strong>. It applies to every request on the trip, and can be set or changed until a driver is assigned.</li><li>Each trip shows its <strong>Truck Utilisation</strong>: the trip&rsquo;s quantity (in base units) against the truck type&rsquo;s capacity &mdash; green above 85%, yellow 70&ndash;85%, red below 70%.</li><li>Vendors pick a Driver / Fleet account for each trip and click <strong>Assign Driver</strong> (see the User Guide for Vendors). A trip <strong>with a Final Call</strong> goes to the driver app at once and leaves this page. A trip with <strong>no Final Call yet</strong> keeps the driver as <strong>Driver (planned)</strong>: it stays here, the vendor can change the driver any time, and saving the Final Call sends the trip to that driver&rsquo;s app (if the driver can no longer take it &mdash; e.g. the account was switched off &mdash; you are told and the vendor picks again).</li><li><strong>Switch Vendor</strong> (internal users, before a driver has the trip): choose the new vendor and type the <strong>reason</strong> (required). The planned driver, truck plate # and trip ID are removed; a <strong>new trip ID</strong> with the new vendor&rsquo;s prefix replaces the old one on every page (e.g. Masterlist), and the estimated cost uses the new vendor&rsquo;s rates.</li><li><strong>Change Truck Type</strong> (internal users, trips with no Final Call yet): pick the new type &mdash; each option shows the truck utilisation it would have. Below <strong>85%</strong> a warning pop-up asks you to confirm. The new truck type shows on every page (e.g. Masterlist) and the estimated cost is recalculated; a planned driver whose truck is another type is removed.</li><li>Every vendor switch and truck type change (with the reason) is listed under <strong>Trip changes</strong> when you <strong>View</strong> the request on the Masterlist. Vendors do not see the reasons.</li><li><strong>Cancel Trip</strong> (Admin / Master Admin, only before a driver is assigned): after you confirm in the pop-up, every request on the trip goes from Allocated back to <strong>Pending</strong> &mdash; its trip ID, vendor, truck type, drop order, Final Call and estimated cost are removed &mdash; and it appears again on Pending Allocation to Vendors.</li><li>The trip then shows the driver and truck plate on the Masterlist. It stays <strong>Allocated</strong> until the driver taps <strong>Depart</strong> in the scanning app.</li></ol>
 <div class="g-shots"><figure class="g-shot"><a href="/guide/07-vendor-trucks.jpg?v=20261201" target="_blank" rel="noopener" title="Open full size"><img src="/guide/07-vendor-trucks.jpg?v=20261201" alt="The Call datetime filter, Set / Edit Final Call and each drop’s Initial Call (TBC) (outlined). A trip with no Final Call shows its Initial Call range." loading="lazy"></a><figcaption><i class="fas fa-image"></i> The <strong>Call datetime</strong> filter, <strong>Set / Edit Final Call</strong> and each drop&rsquo;s <strong>Initial Call (TBC)</strong> (outlined). A trip with no Final Call shows its Initial Call range.</figcaption></figure><figure class="g-shot"><a href="/guide/07b-final-call.jpg?v=20261201" target="_blank" rel="noopener" title="Open full size"><img src="/guide/07b-final-call.jpg?v=20261201" alt="Set Final Call: pick the date and time, then Save Final Call." loading="lazy"></a><figcaption><i class="fas fa-image"></i> Set Final Call: pick the date and time, then <strong>Save Final Call</strong>.</figcaption></figure></div>
 </div></div>
 <div class="card" style="margin-bottom:16px;scroll-margin-top:90px" data-gid="g-da">
@@ -779,7 +781,7 @@ body.scan-mode .layout{display:none}
 <div class="card" style="margin-bottom:16px;scroll-margin-top:90px" data-gid="g-ref">
 <div class="card-h"><h3><i class="fas fa-palette"></i> 22. Quick reference</h3><a href="javascript:void(0)" onclick="return guideJump(this,'top')" style="font-size:12px;color:var(--muted);text-decoration:none"><i class="fas fa-arrow-up"></i> Top</a></div>
 <div class="card-b">
-<ol class="guide-steps"><li><strong>Statuses:</strong> Pending &rarr; Allocated &rarr; In Transit (after Depart) &rarr; Delivered; also On Hold, Cancelled and Foul Trip.</li><li><strong>Trip ID</strong> = vendor code + number + stop letter. Drops next to each other (in drop order) that go to the <strong>same destination port</strong> are one stop in the scanning app and share one letter: 3 requests where drops 1 and 2 go to the same port are <strong>11E-00087-A</strong> (drops 1 &amp; 2) and <strong>11E-00087-B</strong> (drop 3). The drop # still counts every request (1, 2, 3). Letters follow the drop order and destinations automatically when they change, and apply to finished trips too (older trips are re-lettered once on deploy). Cancelled and Foul Trip requests keep their own IDs.</li><li><strong>Utilisation colours:</strong> <span style="color:#DC2626">red &lt;70%</span>, <span style="color:#D97706">yellow 70&ndash;85%</span>, <span style="color:#16A34A">green &gt;85%</span>.</li><li>All times are GMT+8. <strong>Distance (KM)</strong> appears in red once a request is on a trip.</li><li><strong>Fleet:</strong> add the truck first, then its Driver / Fleet account &mdash; one account per truck plate #. The account&rsquo;s driver name, phone and vendor follow the truck.</li><li><strong>Scans:</strong> anyone with the scan link can record bags, but only the trip&rsquo;s driver, signed in on the scanning app, can end the pickup or unloading scan.</li></ol>
+<ol class="guide-steps"><li><strong>Statuses:</strong> Pending &rarr; Allocated &rarr; In Transit (after Depart) &rarr; Delivered; also On Hold, Cancelled and Foul Trip.</li><li><strong>Trip ID</strong> = vendor code + number + stop letter. Drops next to each other (in drop order) that go to the <strong>same destination port</strong> are one stop in the scanning app and share one letter: 3 requests where drops 1 and 2 go to the same port are <strong>11E-00087-A</strong> (drops 1 &amp; 2) and <strong>11E-00087-B</strong> (drop 3). The drop # still counts every request (1, 2, 3). Users and vendors can rearrange the drop # with the arrows on the Masterlist while the trip is Allocated, and after the driver taps Depart (In Transit) until the driver arrives at the first drop. Letters follow the drop order and destinations automatically when they change, and apply to finished trips too (older trips are re-lettered once on deploy). Cancelled and Foul Trip requests keep their own IDs.</li><li><strong>Utilisation colours:</strong> <span style="color:#DC2626">red &lt;70%</span>, <span style="color:#D97706">yellow 70&ndash;85%</span>, <span style="color:#16A34A">green &gt;85%</span>.</li><li>All times are GMT+8. <strong>Distance (KM)</strong> appears in red once a request is on a trip.</li><li><strong>Fleet:</strong> add the truck first, then its Driver / Fleet account &mdash; one account per truck plate #. The account&rsquo;s driver name, phone and vendor follow the truck.</li><li><strong>Scans:</strong> anyone with the scan link can record bags, but only the trip&rsquo;s driver, signed in on the scanning app, can end the pickup or unloading scan.</li></ol>
 </div></div>
 <div class="card" style="margin-bottom:16px;scroll-margin-top:90px" data-gid="g-faq">
 <div class="card-h"><h3><i class="fas fa-life-ring"></i> 23. Problems and fixes</h3><a href="javascript:void(0)" onclick="return guideJump(this,'top')" style="font-size:12px;color:var(--muted);text-decoration:none"><i class="fas fa-arrow-up"></i> Top</a></div>
@@ -811,7 +813,7 @@ body.scan-mode .layout{display:none}
 <div class="card" style="margin-bottom:16px;scroll-margin-top:90px" data-gid="gv-assign">
 <div class="card-h"><h3><i class="fas fa-truck-pickup"></i> 3. Assign a driver to a trip</h3><a href="javascript:void(0)" onclick="return guideJump(this,'top')" style="font-size:12px;color:var(--muted);text-decoration:none"><i class="fas fa-arrow-up"></i> Top</a></div>
 <div class="card-b">
-<ol class="guide-steps"><li>Open <strong>Vendor Truck Assignment</strong>. Each card is a trip waiting for a driver, with its final call time (or its Initial Call (TBC) range if no final call is set yet; each drop&rsquo;s own is in the <strong>Initial Call (TBC)</strong> column), truck type and every drop. Use the <strong>Truck Type</strong>, <strong>Origin</strong> and <strong>Call datetime</strong> (has Final Call / Initial Call only) filters to find a trip quickly. The Final Call is set by the operations team &mdash; you cannot change it.</li><li>In <strong>Select driver / fleet account</strong>, pick a driver. Only your <strong>active</strong> accounts whose truck matches the trip's <strong>truck type</strong> are listed (username, name, phone, plate).</li><li>Click <strong>Assign Driver</strong>.<ul><li><strong>Trip with a Final Call:</strong> the trip leaves this list and appears in the driver's Scanning App. The SP PH operations team gets a Google Chat alert with the trip, driver and truck details.</li><li><strong>Trip with only an Initial Call (TBC):</strong> the driver is saved as <strong>Driver (planned)</strong> and the trip stays on this page &mdash; it is <em>not</em> in the driver's app yet. Pick another driver and click <strong>Change Driver</strong>, or <strong>Remove</strong>, any time. When the operations team sets the Final Call, the trip goes to the planned driver's app and leaves this page.</li></ul></li><li>Each card shows the trip's <strong>Truck Utilisation</strong> (how full the truck is: green above 85%, yellow 70&ndash;85%, red below 70%).</li><li>The operations team may move a trip to another vendor or change its truck type before the Final Call: the trip then leaves your list (new vendor) or shows the new truck type; a planned driver whose truck no longer fits is removed.</li><li>No driver in the list? Add one (or set the right truck) on <strong>Fleet Management</strong>.</li></ol>
+<ol class="guide-steps"><li>Open <strong>Vendor Truck Assignment</strong>. Each card is a trip waiting for a driver, with its final call time (or its Initial Call (TBC) range if no final call is set yet; each drop&rsquo;s own is in the <strong>Initial Call (TBC)</strong> column), truck type and every drop. Use the <strong>Search</strong> box (request #, international / domestic MAWB, FID) and the <strong>Department</strong>, <strong>Truck Type</strong>, <strong>Origin</strong> and <strong>Call datetime</strong> (has Final Call / Initial Call only) filters to find a trip quickly; each filter lets you tick several options. The Final Call is set by the operations team &mdash; you cannot change it.</li><li>In <strong>Select driver / fleet account</strong>, pick a driver. Only your <strong>active</strong> accounts whose truck matches the trip's <strong>truck type</strong> are listed (username, name, phone, plate).</li><li>Click <strong>Assign Driver</strong>.<ul><li><strong>Trip with a Final Call:</strong> the trip leaves this list and appears in the driver's Scanning App. The SP PH operations team gets a Google Chat alert with the trip, driver and truck details.</li><li><strong>Trip with only an Initial Call (TBC):</strong> the driver is saved as <strong>Driver (planned)</strong> and the trip stays on this page &mdash; it is <em>not</em> in the driver's app yet. Pick another driver and click <strong>Change Driver</strong>, or <strong>Remove</strong>, any time. When the operations team sets the Final Call, the trip goes to the planned driver's app and leaves this page.</li></ul></li><li>Each card shows the trip's <strong>Truck Utilisation</strong> (how full the truck is: green above 85%, yellow 70&ndash;85%, red below 70%).</li><li>The operations team may move a trip to another vendor or change its truck type before the Final Call: the trip then leaves your list (new vendor) or shows the new truck type; a planned driver whose truck no longer fits is removed.</li><li>No driver in the list? Add one (or set the right truck) on <strong>Fleet Management</strong>.</li></ol>
 <div class="guide-tip"><i class="fas fa-lightbulb"></i> Wrong driver? While the trip is still <strong>Allocated</strong> (before the driver taps Depart), use <i class="fas fa-user-slash"></i> <strong>Remove driver</strong> on the Masterlist &mdash; the trip comes back here.</div>
 <div class="g-shots"><figure class="g-shot"><a href="/guide/v04-assign.jpg?v=20261201" target="_blank" rel="noopener" title="Open full size"><img src="/guide/v04-assign.jpg?v=20261201" alt="Filter by Call datetime, pick the driver for the trip (outlined), then Assign Driver." loading="lazy"></a><figcaption><i class="fas fa-image"></i> Filter by <strong>Call datetime</strong>, pick the driver for the trip (outlined), then <strong>Assign Driver</strong>.</figcaption></figure></div>
 </div></div>
@@ -856,13 +858,13 @@ body.scan-mode .layout{display:none}
 <div class="card" style="margin-bottom:16px;scroll-margin-top:90px" data-gid="gd-steps">
 <div class="card-h"><h3><i class="fas fa-list-ol"></i> 2. Work through the steps in order</h3><a href="javascript:void(0)" onclick="return guideJump(this,'top')" style="font-size:12px;color:var(--muted);text-decoration:none"><i class="fas fa-arrow-up"></i> Top</a></div>
 <div class="card-b">
-<ol class="guide-steps"><li>The trip shows numbered steps. A step only unlocks when the one before it is done (a <i class="fas fa-lock"></i> lock shows what to do first).</li><li>Work on <strong>one trip at a time</strong> &mdash; other trips stay locked until this one is finished.</li><li><strong>Step 1 &ndash; Arrived at pickup</strong>: tap it when the truck reaches the pickup point and confirm. If the trip has a final call time and you are past it, type the reason you are late.</li></ol>
+<ol class="guide-steps"><li>The trip shows numbered steps. A step only unlocks when the one before it is done (a <i class="fas fa-lock"></i> lock shows what to do first).</li><li>Work on <strong>one trip at a time</strong> &mdash; other trips stay locked until this one is finished.</li><li><strong>Step 1 &ndash; Arrived at pickup</strong>: tap it when the truck reaches the pickup point and confirm. If the trip has a final call time and you are past it, type the reason you are late.</li><li><strong>Trip with several pickups</strong> (origin ports in the same city): the trip shows one <strong>Pickup</strong> card per origin port, with its requests. Choose which pickup you go to first and tap <strong>Arrived at pickup</strong> on it; do steps 1&ndash;4 (arrive, pickup scan, End loading, <strong>Depart</strong>) for that pickup, then choose the next pickup. The drops unlock once you have departed from every pickup. A trip with one origin port works as described here.</li></ol>
 <div class="g-shots"><figure class="g-shot g-pair"><a href="/guide/d02-steps.jpg?v=20261201" target="_blank" rel="noopener" title="Open full size"><img src="/guide/d02-steps.jpg?v=20261201" alt="The trip steps, then the confirmation for Arrived at pickup." loading="lazy"></a><figcaption><i class="fas fa-image"></i> The trip steps, then the confirmation for <strong>Arrived at pickup</strong>.</figcaption></figure></div>
 </div></div>
 <div class="card" style="margin-bottom:16px;scroll-margin-top:90px" data-gid="gd-pickup">
 <div class="card-h"><h3><i class="fas fa-barcode"></i> 3. Step 2 &ndash; Pickup scan (load the bags)</h3><a href="javascript:void(0)" onclick="return guideJump(this,'top')" style="font-size:12px;color:var(--muted);text-decoration:none"><i class="fas fa-arrow-up"></i> Top</a></div>
 <div class="card-b">
-<ol class="guide-steps"><li>Tap <strong>Open pickup scan</strong>. Trip without a manifest (any bag ID is accepted)? A bag scanned by mistake can be removed with the <i class="fas fa-xmark"></i> beside it under <strong>Last scans</strong>, until the pickup scan is ended. Scan each bag with <strong>Scan with camera</strong>, or type the bag ID and tap <strong>Record bag</strong>. On a scanner device (e.g. Kaicom), just press the device's <strong>scan key</strong>. The scan key and <strong>Scan with camera</strong> cannot be used at the same time: tap <strong>Stop camera</strong> first (if you press the scan key while the camera is on, the app turns the camera off &mdash; press the scan key again).</li><li><span style="color:#16A34A"><strong>Green + chime</strong></span> = bag accepted. <span style="color:#DC2626"><strong>Red + siren</strong></span> = not accepted (at pickup: not on the manifest; at unloading: not loaded for this drop). <span style="color:#D97706"><strong>Amber + siren</strong></span> = already scanned (not recorded twice).</li><li>To clear a bag ID you typed or scanned, tap the <strong><i class="fas fa-xmark"></i></strong> at the right of the bag ID box &mdash; the whole ID is removed in one tap.</li><li>A bag <strong>not on the manifest</strong>: the app asks <em>Record as override?</em> &mdash; tap <strong>Yes, record as override</strong> (or <strong>No, do not record</strong>). Each override bag needs the office&rsquo;s approval.</li><li><strong>Pickup remarks</strong> (optional): type anything about the pickup (e.g. damaged bags, waiting time, who handed over the bags) in the <strong>Pickup remarks</strong> box and tap <strong>Save remarks</strong>. They are also saved when you tap <strong>End pickup scan</strong>, go on every request of the trip, and can be changed until the pickup scan is ended.</li><li><strong>Photos on the scan page</strong> (optional, pickup and unloading): under <strong>Photos</strong>, tap <strong>Take photo</strong> as many times as you need and/or <strong>From gallery</strong> to pick several, then tap <strong>Upload all</strong> to send them in one go. Each photo gets the location stamp and is saved on every request of the trip (pickup) or of the drop / stop (unloading), named <em>Pickup scan - &hellip;</em> or <em>Unloading scan - &hellip;</em>. They count towards the <strong>25&nbsp;MB per request</strong> limit (no limit on the number of files).</li><li>When every bag is loaded, tap <strong>End pickup scan</strong>, check the summary and tap <strong>Confirm</strong> (or <strong>Resume scanning</strong> if bags are missing). Manifest IDs that were never scanned show as <strong>(Discrepancy)</strong>. Only you &mdash; signed in as the trip&rsquo;s driver &mdash; see this button; a helper phone can record bags but cannot end the scan.</li><li><strong>No manifest and no bags scanned</strong> for a request? The summary asks for its <strong>Bag count</strong> &mdash; type how many bags / cartons were loaded before you tap Confirm. That request&rsquo;s Start Loading time is recorded when you confirm the count (End Loading is still recorded when you tap End loading). If the request has a manifest, or any bag was scanned for it, the count comes from the scans and cannot be typed.</li><li><strong>Ending the pickup scan with override bags</strong>: the summary shows how many there are and sends them to the office for approval automatically. Wait in the popup &mdash; <strong>Confirm</strong> stays greyed out until the office <strong>approves</strong> or <strong>rejects</strong> them (it updates by itself). If they are rejected, take those bags off the truck; they are not accepted at unloading. Scanned more override bags after a decision? They are sent again.</li></ol>
+<ol class="guide-steps"><li>Tap <strong>Open pickup scan</strong>. Trip without a manifest (any bag ID is accepted)? A bag scanned by mistake can be removed with the <i class="fas fa-xmark"></i> beside it under <strong>Last scans</strong>, until the pickup scan is ended. Scan each bag with <strong>Scan with camera</strong>, or type the bag ID and tap <strong>Record bag</strong>. On a scanner device (e.g. Kaicom), just press the device's <strong>scan key</strong>. The scan key and <strong>Scan with camera</strong> cannot be used at the same time: tap <strong>Stop camera</strong> first (if you press the scan key while the camera is on, the app turns the camera off &mdash; press the scan key again).</li><li><span style="color:#16A34A"><strong>Green + chime</strong></span> = bag accepted. <span style="color:#DC2626"><strong>Red + siren</strong></span> = not accepted (at pickup: not on the manifest; at unloading: not loaded for this drop). <span style="color:#D97706"><strong>Amber + siren</strong></span> = already scanned (not recorded twice).</li><li>To clear a bag ID you typed or scanned, tap the <strong><i class="fas fa-xmark"></i></strong> at the right of the bag ID box &mdash; the whole ID is removed in one tap.</li><li>A bag <strong>not on the manifest</strong>: the app asks <em>Record as override?</em> &mdash; tap <strong>Yes, record as override</strong> (or <strong>No, do not record</strong>). Each override bag needs the office&rsquo;s approval.</li><li><strong>Pickup remarks</strong> (optional): type anything about the pickup (e.g. damaged bags, waiting time, who handed over the bags) in the <strong>Pickup remarks</strong> box and tap <strong>Save remarks</strong>. They are also saved when you tap <strong>End pickup scan</strong>, go on every request of the trip, and can be changed until the pickup scan is ended.</li><li><strong>Photos on the scan page</strong> (optional, pickup and unloading): under <strong>Photos</strong>, tap <strong>Take photo</strong> as many times as you need and/or <strong>From gallery</strong> to pick several, then tap <strong>Upload all</strong> to send them in one go. Each photo gets the location stamp (in a dark strip added below the photo, so nothing in the photo is covered) and is saved on every request of the trip (pickup) or of the drop / stop (unloading), named <em>Pickup scan - &hellip;</em> or <em>Unloading scan - &hellip;</em>. They count towards the <strong>25&nbsp;MB per request</strong> limit (no limit on the number of files).</li><li>When every bag is loaded, tap <strong>End pickup scan</strong>, check the summary and tap <strong>Confirm</strong> (or <strong>Resume scanning</strong> if bags are missing). Manifest IDs that were never scanned show as <strong>(Discrepancy)</strong>. Only you &mdash; signed in as the trip&rsquo;s driver &mdash; see this button; a helper phone can record bags but cannot end the scan.</li><li><strong>No manifest and no bags scanned</strong> for a request? The summary asks for its <strong>Bag count</strong> &mdash; type how many bags / cartons were loaded before you tap Confirm. That request&rsquo;s Start Loading time is recorded when you confirm the count (End Loading is still recorded when you tap End loading). If the request has a manifest, or any bag was scanned for it, the count comes from the scans and cannot be typed.</li><li><strong>Ending the pickup scan with override bags</strong>: the summary shows how many there are and sends them to the office for approval automatically. Wait in the popup &mdash; <strong>Confirm</strong> stays greyed out until the office <strong>approves</strong> or <strong>rejects</strong> them (it updates by itself). If they are rejected, take those bags off the truck; they are not accepted at unloading. Scanned more override bags after a decision? They are sent again.</li></ol>
 <div class="guide-tip"><i class="fas fa-lightbulb"></i> The camera opens the phone&rsquo;s main back camera (never the front camera) and reads barcodes at any angle &mdash; no need to turn the bag. Phones with several back cameras show a <strong>Camera</strong> list under the picture: pick another back camera if the picture is blurry (for example a lens that focuses better up close). The phone remembers your choice. Each barcode is read once; hold steady until you hear the chime. The result shows the bag&rsquo;s Account, Destination and <strong>Drop #</strong> with its truck request number, e.g. <em>1 (REQ-20261130-008)</em>. In a dark truck, tap <strong>Light</strong> (shown when the phone has a torch). Another phone can help scan: it opens the <strong>Scan link</strong> QR code shown under the scan screen (it can record bags, but only you can end the scan).</div>
 <div class="g-shots"><figure class="g-shot"><a href="/guide/d03-pickup.jpg?v=20261201" target="_blank" rel="noopener" title="Open full size"><img src="/guide/d03-pickup.jpg?v=20261201" alt="A bag accepted (left). A bag not on the manifest asks you to confirm before it is recorded as an override bag (right)." loading="lazy"></a><figcaption><i class="fas fa-image"></i> A bag accepted (left). A bag not on the manifest asks you to confirm before it is recorded as an <strong>override bag</strong> (right).</figcaption></figure><figure class="g-shot"><a href="/guide/d03b-pickup-photos.jpg?v=20261201" target="_blank" rel="noopener" title="Open full size"><img src="/guide/d03b-pickup-photos.jpg?v=20261201" alt="Take several photos, then Upload all (left). Type Pickup remarks and tap Save remarks (right)." loading="lazy"></a><figcaption><i class="fas fa-image"></i> Take several photos, then <strong>Upload all</strong> (left). Type <strong>Pickup remarks</strong> and tap Save remarks (right).</figcaption></figure><figure class="g-shot"><a href="/guide/d04-end-pickup.jpg?v=20261201" target="_blank" rel="noopener" title="Open full size"><img src="/guide/d04-end-pickup.jpg?v=20261201" alt="Override bags wait for the office: Confirm is greyed out (left) until they approve or reject; once approved, tap Confirm (right)." loading="lazy"></a><figcaption><i class="fas fa-image"></i> Override bags wait for the office: <strong>Confirm</strong> is greyed out (left) until they approve or reject. Once approved, tap Confirm (right).</figcaption></figure></div>
 </div></div>
@@ -1939,9 +1941,10 @@ function mlRowHtml(r,mlItems){
         const ftName=r.foul_trip_approved_by_name||'';
         const ftApr=ftEmail?((ftName&&ftName!==ftEmail)?ftName+'<br><small style="color:var(--muted)">'+ftEmail+'</small>':ftEmail):'-';
         const multiDrop=r.active_trip_count>1;
-        if(r.trip_id&&r.status_id===2&&multiDrop){
+        // Drop # arrows: Allocated trips, and In Transit trips until the driver arrives at the first drop.
+        if(r.trip_id&&(r.drop_reorder_ok!==undefined?r.drop_reorder_ok:r.status_id===2)&&multiDrop){
           const tbase=tripBase(r.trip_id);
-          const siblings=mlItems.filter(x=>x.status_id===2&&x.trip_id&&tripBase(x.trip_id)===tbase);
+          const siblings=mlItems.filter(x=>[2,3].includes(x.status_id)&&x.trip_id&&tripBase(x.trip_id)===tbase);
           const maxDrop=Math.max(siblings.length,r.active_trip_count||0);
           const curDrop=r.drop_sequence||0;
           const canUp=curDrop>1;
@@ -2178,7 +2181,9 @@ function commitMLOrder(){
 function resetMLCols(){localStorage.removeItem('mlColOrder5');localStorage.removeItem('mlColOrder4');localStorage.removeItem('mlColOrder2');localStorage.removeItem('mlColOrder');location.reload()}
 async function reorderDrop(rid,oldSeq,newSeq){
   if(newSeq<1)return;
-  try{await fetch('/api/requests/'+rid+'/drop-sequence',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({drop_sequence:newSeq})});toast('Drop # updated');loadML()}catch(e){toast('Failed','error')}
+  try{const res=await fetch('/api/requests/'+rid+'/drop-sequence',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({drop_sequence:newSeq})});
+    if(!res.ok){toast(await apiErr(res),'error');loadML();return}
+    toast('Drop # updated');loadML()}catch(e){toast('Failed','error')}
 }
 
 async function viewReq(id){
@@ -2420,6 +2425,7 @@ async function saveReq(id){
   const s=await saveReqForm(id);
   if(!s.ok){toast(s.error||'Failed to save','error');return}
   toast('Request updated'+(editPlateNote?' - '+editPlateNote:''));editPlateNote='';closeM();loadML();loadDash();
+  if(document.getElementById('pg-pending')&&document.getElementById('pg-pending').classList.contains('on'))loadPend();
 }
 
 async function delReq(id){if(!confirm('Delete this request?'))return;try{const res=await fetch('/api/requests/'+id,{method:'DELETE'});if(!res.ok){const e=await res.json().catch(()=>({}));toast(e.detail||'Failed to delete','error');return}toast('Deleted');loadML()}catch(e){toast('Failed','error')}}
@@ -2554,11 +2560,17 @@ function cmpPendItems(a,b){
   else if(!ac&&bc)return 1;
   return 0;
 }
+/* Pending Allocation groups by origin port CITY: every origin port of one city is one group,
+   and requests of the group can go on one trip (each origin port is a pickup stop). A port with
+   no city set is a group of its own. */
+function pendCityKey(i){const c=String(i.origin_city||'').replace(/\s+/g,' ').trim().toLowerCase();return c?'city:'+c:'port:'+(i.origin_port_id||0)}
+function pendCityLabel(i){return String(i.origin_city||'').trim()||i.origin_port_name||'Unknown'}
 function groupPendItems(items){
   const byOrigin={};
   items.forEach(item=>{
-    const oid=item.origin_port_id||0;
-    if(!byOrigin[oid])byOrigin[oid]={origin_id:oid,origin_name:item.origin_port_name||'Unknown',items:[]};
+    const oid=pendCityKey(item);
+    if(!byOrigin[oid])byOrigin[oid]={origin_id:oid,origin_name:pendCityLabel(item),ports:[],items:[]};
+    if(item.origin_port_name&&!byOrigin[oid].ports.includes(item.origin_port_name))byOrigin[oid].ports.push(item.origin_port_name);
     byOrigin[oid].items.push(item);
   });
   return Object.values(byOrigin).map(og=>{
@@ -2580,7 +2592,7 @@ function groupPendItems(items){
       undated.sort(cmpPendItems);
       groups.push({call_datetime:null,items:undated,_hasRef:false,_start:null});
     }
-    return {origin_id:og.origin_id,origin_name:og.origin_name,groups};
+    return {origin_id:og.origin_id,origin_name:og.origin_name,ports:og.ports.sort((a,b)=>a.localeCompare(b)),city:og.origin_id.startsWith('city:'),groups};
   });
 }
 async function loadPend(){
@@ -2590,7 +2602,7 @@ async function loadPend(){
     renderPend();
   }catch(e){console.error(e)}
 }
-const PEND_MS=[['pendAcct','All Accounts'],['pendDst','All Destinations'],['pendDept','All Depts'],['pendOrg','All Origins']];
+const PEND_MS=[['pendAcct','All Accounts'],['pendDst','All Destinations'],['pendDept','All Depts'],['pendCity','All Cities'],['pendOrg','All Origins']];
 function pendClearFilters(){['pendReq','pendMawb','pendCallFrom','pendCallTo'].forEach(id=>{const e=document.getElementById(id);if(e)e.value=''});PEND_MS.forEach(([i])=>msClear(i));renderPend()}
 function pendCallDay(v){return v?String(v).replace('T',' ').slice(0,10):''}
 /* Consolidation suggestion: the requests grouped by MAWB. Requests that share an international
@@ -2622,6 +2634,7 @@ function renderPend(){
     const fAcct=vtFillSelect('pendAcct',pendData.map(i=>[i.account_id,i.account_name]),'-- All Accounts --');
     const fDst=vtFillSelect('pendDst',pendData.map(i=>[i.destination_port_id,i.destination_port_name]),'-- All Destinations --');
     const fDept=vtFillSelect('pendDept',pendData.map(i=>[i.department_id,i.department_name]),'-- All Depts --');
+    const fCity=vtFillSelect('pendCity',pendData.map(i=>[pendCityKey(i),pendCityLabel(i)+(String(i.origin_city||'').trim()?'':' (no city set)')]),'-- All Cities --');
     const fOrg=vtFillSelect('pendOrg',pendData.map(i=>[i.origin_port_id,i.origin_port_name]),'-- All Origins --');
     const cFrom=document.getElementById('pendCallFrom')?.value||'',cTo=document.getElementById('pendCallTo')?.value||'';
     const cnt=document.getElementById('pendCount');
@@ -2634,6 +2647,7 @@ function renderPend(){
       if(fDst.length&&!fDst.includes(String(i.destination_port_id)))return false;
       if(fDept.length&&!fDept.includes(String(i.department_id)))return false;
       if(fOrg.length&&!fOrg.includes(String(i.origin_port_id)))return false;
+      if(fCity.length&&!fCity.includes(pendCityKey(i)))return false;
       const d=pendCallDay(i.call_datetime);
       if((cFrom||cTo)&&!d)return false;
       if(cFrom&&d<cFrom)return false;
@@ -2642,10 +2656,10 @@ function renderPend(){
     });
     if(cnt)cnt.textContent=items.length===pendData.length?pendData.length+' request(s)':items.length+' of '+pendData.length+' request(s)';
     if(!items.length){el.innerHTML='<div class="card"><div class="card-b"><div class="empty"><i class="fas fa-filter"></i><p>No pending allocations match the filters</p></div></div></div>';return}
-    let html='<div class="card" style="margin-bottom:16px"><div class="card-b"><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px"><span style="font-size:13px;color:var(--muted)"><i class="fas fa-hand-pointer"></i> Tick the requests to allocate, or use a consolidation suggestion.</span><span id="selCount" style="font-size:13px;color:var(--muted)"></span></div><div id="pendOriginWarn" style="display:none;padding:8px 12px;background:#FEF3C7;border-radius:6px;font-size:12px;color:#92400E;margin-bottom:4px"><i class="fas fa-info-circle"></i> Only requests with the same origin port can be consolidated together.</div></div></div>';
+    let html='<div class="card" style="margin-bottom:16px"><div class="card-b"><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px"><span style="font-size:13px;color:var(--muted)"><i class="fas fa-hand-pointer"></i> Tick the requests to allocate, or use a consolidation suggestion.</span><span id="selCount" style="font-size:13px;color:var(--muted)"></span></div><div id="pendOriginWarn" style="display:none;padding:8px 12px;background:#FEF3C7;border-radius:6px;font-size:12px;color:#92400E;margin-bottom:4px"><i class="fas fa-info-circle"></i> Only requests whose origin ports are in the same city can be put on one trip.</div></div></div>';
     const originGroups=groupPendItems(items);
     originGroups.forEach(og=>{
-      html+='<div style="margin-bottom:20px"><div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;padding:8px 12px;background:var(--pri);color:#fff;border-radius:8px;font-weight:600;font-size:14px"><i class="fas fa-map-marker-alt"></i> '+og.origin_name+' <span style="font-weight:400;font-size:12px;opacity:.8">('+og.groups.length+' time window(s), '+og.groups.reduce((a,g)=>a+g.items.length,0)+' requests)</span></div>';
+      html+='<div style="margin-bottom:20px"><div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;padding:8px 12px;background:var(--pri);color:#fff;border-radius:8px;font-weight:600;font-size:14px"><i class="fas fa-city"></i> '+esc(og.origin_name)+(og.city&&og.ports.length?' <span class="pend-city-ports" style="font-weight:400;font-size:12px;opacity:.9">&middot; '+og.ports.map(esc).join(', ')+'</span>':'')+' <span style="font-weight:400;font-size:12px;opacity:.8">('+og.groups.length+' time window(s), '+og.groups.reduce((a,g)=>a+g.items.length,0)+' requests)</span></div>';
       og.groups.forEach((grp,gi)=>{
         const grpDt=parseDt(grp.call_datetime);
         const allDates=grp.items.map(i=>parseDt(i.call_datetime)).filter(Boolean);
@@ -2675,7 +2689,7 @@ function renderPend(){
         });
         grp.items.forEach(item=>{
           const sugs=(item.consolidation_suggestions||[]);
-          html+='<div class="card pend-card" style="margin-bottom:10px;margin-left:16px"><div class="card-b" style="padding:14px 18px"><div style="display:flex;align-items:flex-start;gap:12px"><input type="checkbox" class="pend-check" data-id="'+item.id+'" data-truck-type="'+(item.truck_type_id||0)+'" data-qty="'+(item.quantity||0)+'" data-pkg="'+(item.packaging_type_id||0)+'" data-origin="'+(item.origin_port_id||0)+'" onchange="onPendCheck()" style="margin-top:4px;width:18px;height:18px;cursor:pointer"><div style="flex:1"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><strong style="color:var(--pri);font-size:14px">'+item.request_number+'</strong>'+stBadge(item.status_name||'Pending','#F59E0B')+'</div><div class="fr pend-row1" style="grid-template-columns:repeat(5,1fr);gap:10px;margin-bottom:0"><div><label class="fl">Requestor</label><p style="font-size:13px">'+esc(item.requestor_name||'')+'</p></div><div><label class="fl">Account</label><p style="font-size:13px">'+esc(item.account_name||'-')+'</p></div><div><label class="fl">Department</label><p style="font-size:13px">'+esc(item.department_name||'')+'</p></div><div><label class="fl">Origin Port</label><p style="font-size:13px">'+(item.origin_port_name||'')+'</p></div><div><label class="fl">Destination Port</label><p style="font-size:13px">'+(item.destination_port_name||'')+'</p></div></div><div class="fr" style="grid-template-columns:1fr 1fr 1fr 1fr 1fr 1fr;gap:10px;margin-top:6px;margin-bottom:0"><div><label class="fl">Initial Call datetime (TBC)</label><p style="font-size:13px">'+fmtD(item.call_datetime)+'</p></div><div><label class="fl">Packaging</label><p style="font-size:13px">'+(item.packaging_type_name||'-')+'</p></div><div><label class="fl">Qty</label><p style="font-size:13px">'+(item.quantity||0)+'</p></div><div><label class="fl">Weight / Volume</label><p style="font-size:13px">'+(item.weight_kg||0)+' KG / '+(item.volume_cbm||0)+' CBM</p></div><div><label class="fl">International MAWB</label><p style="font-size:13px">'+(item.international_mawb||'-')+'</p></div><div><label class="fl">Domestic MAWB</label><p style="font-size:13px">'+(item.domestic_mawb||'-')+'</p></div></div>'+(sugs.length?'<div style="margin-top:8px;border:1px solid #FCD34D;border-radius:6px;overflow:hidden"><div class="sugs-toggle" onclick="this.parentElement.classList.toggle(\'expanded\');this.querySelector(\'i\').className=this.parentElement.classList.contains(\'expanded\')?\'fas fa-chevron-up\':\'fas fa-chevron-down\'" style="display:flex;align-items:center;gap:6px;padding:8px 10px;background:#FEF3C7;border-radius:6px;font-size:12px;cursor:pointer;user-select:none"><i class="fas fa-chevron-down" style="color:var(--warn);font-size:10px"></i><i class="fas fa-link" style="color:var(--warn)"></i> <strong>'+sugs.length+'</strong> consolidation suggestion(s)</div><div class="sugs-body" style="padding:6px 10px 10px">'+sugs.map(s=>'<div style="margin-top:5px;padding:6px 8px;background:#fff;border-radius:4px;border:1px solid #FCD34D"><strong style="color:var(--pri)">'+s.request_number+'</strong> — '+s.requestor_name+'<br>Initial Call (TBC): '+fmtD(s.call_datetime)+' | Qty: '+s.quantity+' | '+s.packaging_type_name+'<br>Weight: '+(s.weight_kg||0)+' KG | Volume: '+(s.volume_cbm||0)+' CBM<br><span style="color:var(--muted);font-style:italic">'+(s.reason||'')+'</span></div>').join('')+'</div></div>':'')+'</div></div></div></div>';
+          html+='<div class="card pend-card" style="margin-bottom:10px;margin-left:16px"><div class="card-b" style="padding:14px 18px"><div style="display:flex;align-items:flex-start;gap:12px"><input type="checkbox" class="pend-check" data-id="'+item.id+'" data-truck-type="'+(item.truck_type_id||0)+'" data-qty="'+(item.quantity||0)+'" data-pkg="'+(item.packaging_type_id||0)+'" data-origin="'+(item.origin_port_id||0)+'" data-city="'+esc(pendCityKey(item))+'" onchange="onPendCheck()" style="margin-top:4px;width:18px;height:18px;cursor:pointer"><div style="flex:1"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><a href="#" class="pend-req-link" onclick="editReq('+(+item.truck_request_id||0)+');return false" title="View / edit this request" style="color:var(--pri);font-size:14px;font-weight:700;text-decoration:underline">'+esc(item.request_number)+' <i class="fas fa-pen-to-square" style="font-size:11px"></i></a>'+stBadge(item.status_name||'Pending','#F59E0B')+'</div><div class="fr pend-row1" style="grid-template-columns:repeat(5,1fr);gap:10px;margin-bottom:0"><div><label class="fl">Requestor</label><p style="font-size:13px">'+esc(item.requestor_name||'')+'</p></div><div><label class="fl">Account</label><p style="font-size:13px">'+esc(item.account_name||'-')+'</p></div><div><label class="fl">Department</label><p style="font-size:13px">'+esc(item.department_name||'')+'</p></div><div><label class="fl">Origin Port</label><p style="font-size:13px">'+(item.origin_port_name||'')+'</p></div><div><label class="fl">Destination Port</label><p style="font-size:13px">'+(item.destination_port_name||'')+'</p></div></div><div class="fr" style="grid-template-columns:1fr 1fr 1fr 1fr 1fr 1fr;gap:10px;margin-top:6px;margin-bottom:0"><div><label class="fl">Initial Call datetime (TBC)</label><p style="font-size:13px">'+fmtD(item.call_datetime)+'</p></div><div><label class="fl">Packaging</label><p style="font-size:13px">'+(item.packaging_type_name||'-')+'</p></div><div><label class="fl">Qty</label><p style="font-size:13px">'+(item.quantity||0)+'</p></div><div><label class="fl">Weight / Volume</label><p style="font-size:13px">'+(item.weight_kg||0)+' KG / '+(item.volume_cbm||0)+' CBM</p></div><div><label class="fl">International MAWB</label><p style="font-size:13px">'+(item.international_mawb||'-')+'</p></div><div><label class="fl">Domestic MAWB</label><p style="font-size:13px">'+(item.domestic_mawb||'-')+'</p></div></div>'+(sugs.length?'<div style="margin-top:8px;border:1px solid #FCD34D;border-radius:6px;overflow:hidden"><div class="sugs-toggle" onclick="this.parentElement.classList.toggle(\'expanded\');this.querySelector(\'i\').className=this.parentElement.classList.contains(\'expanded\')?\'fas fa-chevron-up\':\'fas fa-chevron-down\'" style="display:flex;align-items:center;gap:6px;padding:8px 10px;background:#FEF3C7;border-radius:6px;font-size:12px;cursor:pointer;user-select:none"><i class="fas fa-chevron-down" style="color:var(--warn);font-size:10px"></i><i class="fas fa-link" style="color:var(--warn)"></i> <strong>'+sugs.length+'</strong> consolidation suggestion(s)</div><div class="sugs-body" style="padding:6px 10px 10px">'+sugs.map(s=>'<div style="margin-top:5px;padding:6px 8px;background:#fff;border-radius:4px;border:1px solid #FCD34D"><strong style="color:var(--pri)">'+s.request_number+'</strong> — '+s.requestor_name+'<br>Initial Call (TBC): '+fmtD(s.call_datetime)+' | Qty: '+s.quantity+' | '+s.packaging_type_name+'<br>Weight: '+(s.weight_kg||0)+' KG | Volume: '+(s.volume_cbm||0)+' CBM<br><span style="color:var(--muted);font-style:italic">'+(s.reason||'')+'</span></div>').join('')+'</div></div>':'')+'</div></div></div></div>';
         });
       });
       html+='</div>';
@@ -2693,15 +2707,16 @@ function onPendCheck(){
   const warnEl=document.getElementById('pendOriginWarn');
   cnt.textContent=allChecks.length+' selected';
   if(!allChecks.length){panel.style.display='none';warnEl.style.display='none';pendSelectedOrigin=null;return}
-  const firstOrigin=+allChecks[0].dataset.origin;
+  // Same origin port CITY (several origin ports of one city = several pickup stops).
+  const firstOrigin=allChecks[0].dataset.city;
   if(pendSelectedOrigin===null)pendSelectedOrigin=firstOrigin;
-  const sameOrigin=allChecks.filter(c=>+c.dataset.origin===pendSelectedOrigin);
-  const otherOrigin=allChecks.filter(c=>+c.dataset.origin!==pendSelectedOrigin);
+  const sameOrigin=allChecks.filter(c=>c.dataset.city===pendSelectedOrigin);
+  const otherOrigin=allChecks.filter(c=>c.dataset.city!==pendSelectedOrigin);
   if(otherOrigin.length>0){
-    warnEl.style.display='block';
     otherOrigin.forEach(c=>c.checked=false);
     pendSelectedOrigin=null;
     onPendCheck();
+    warnEl.style.display='block';   // shown after the refresh (which hides it)
     return;
   }
   warnEl.style.display='none';
@@ -3228,7 +3243,7 @@ async function loadVT(){
     if(body)body.innerHTML='<div class="empty" style="padding:30px"><i class="fas fa-exclamation-circle"></i><p>Failed to load trips</p></div>';
   }
 }
-/* Filter options come from the trips on screen; vendors only get Truck Type and Origin. */
+/* Filter options come from the trips on screen; vendors do not get the Truck Vendor filter. */
 function vtFillSelect(id,pairs,ph){
   const el=document.getElementById(id);if(!el)return '';
   if(el.multiple){
@@ -3247,12 +3262,29 @@ function vtFillSelect(id,pairs,ph){
   el.value=uniq.has(cur)?cur:'';
   return el.value;
 }
-function vtClearFilters(){['vtDept','vtVendor','vtTT','vtOrg'].forEach(id=>{const e=document.getElementById(id);if(e)e.value=''});const c=document.getElementById('vtCallBy');if(c)c.value='any';renderVT()}
+// Every dropdown filter here takes several values (vendors and internal users alike).
+const VT_MS=[['vtDept','All Depts'],['vtVendor','All Vendors'],['vtTT','All Truck Types'],['vtOrg','All Origins'],['vtCallBy','All trips']];
+function vtInitFilters(){
+  const first=!(document.getElementById('vtCallBy')||{dataset:{}}).dataset.ms;
+  VT_MS.forEach(([i,l])=>{msInit(i,l);msRefresh(i)});
+  if(first)msClear('vtCallBy');   // static options: nothing ticked to start with
+}
+let vtSearchTimer=null;
+function vtSearchChanged(){clearTimeout(vtSearchTimer);vtSearchTimer=setTimeout(renderVT,200)}
+function vtClearFilters(){VT_MS.forEach(([i])=>msClear(i));const q=document.getElementById('vtSearch');if(q)q.value='';renderVT()}
+/* Search: request #, international / domestic MAWB or FID of any request on the trip (several
+   terms separated by commas or spaces match any of them). */
+function vtSearchMatch(g,terms){
+  if(!terms.length)return true;
+  const norm=v=>String(v||'').toLowerCase().replace(/[\s-]/g,'');
+  const hay=(g.requests||[]).flatMap(r=>[r.request_number,r.international_mawb,r.domestic_mawb,r.fid]).map(norm).filter(Boolean);
+  return terms.some(t=>hay.some(h=>h.includes(t)));
+}
 /* Call datetime filter: trips that have a Final Call, or only an Initial Call (TBC). */
 function vtCallMatch(g,by){
-  if(by==='final')return !!g.final_call_datetime;
-  if(by==='initial')return !g.final_call_datetime;
-  return true;
+  const sel=Array.isArray(by)?by:(by&&by!=='any'?[by]:[]);
+  if(!sel.length)return true;
+  return (sel.includes('final')&&!!g.final_call_datetime)||(sel.includes('initial')&&!g.final_call_datetime);
 }
 function vtCallRange(g){
   const a=g.call_datetime,b=g.call_datetime_max||g.call_datetime;
@@ -3262,13 +3294,18 @@ function vtCallRange(g){
 const vtCanSetFC=()=>!isVendor&&user&&!['driver_fleet','new_user','vendor','viewer'].includes(user.role)&&userPages.includes('vendor-trucks');
 function renderVT(){
     document.querySelectorAll('#pg-vendor-trucks .vt-adm').forEach(e=>e.style.display=isVendor?'none':'');
-    const fDept=isVendor?'':vtFillSelect('vtDept',vtData.flatMap(g=>(g.requests||[]).map(r=>[r.department_id,r.department_name])),'-- All Depts --');
-    const fVen=isVendor?'':vtFillSelect('vtVendor',vtData.map(g=>[g.vendor_id,g.vendor_name||'Unassigned vendor']),'-- All Vendors --');
+    vtInitFilters();
+    const fDept=vtFillSelect('vtDept',vtData.flatMap(g=>(g.requests||[]).map(r=>[r.department_id,r.department_name])),'-- All Depts --');
+    const fVen=isVendor?[]:vtFillSelect('vtVendor',vtData.map(g=>[g.vendor_id,g.vendor_name||'Unassigned vendor']),'-- All Vendors --');
     const fTT=vtFillSelect('vtTT',vtData.map(g=>[g.truck_type_id,g.truck_type_name]),'-- All Truck Types --');
-    const fOrg=vtFillSelect('vtOrg',vtData.map(g=>[g.origin_port_id,g.origin_port_name]),'-- All Origins --');
-    const cBy=(document.getElementById('vtCallBy')||{}).value||'any';
-    const keep=g=>(!fDept||(g.department_ids||[]).map(String).includes(fDept))&&(!fVen||String(g.vendor_id)===fVen)
-      &&(!fTT||String(g.truck_type_id)===fTT)&&(!fOrg||String(g.origin_port_id)===fOrg)&&vtCallMatch(g,cBy);
+    const fOrg=vtFillSelect('vtOrg',vtData.flatMap(g=>(g.requests||[]).map(r=>[r.origin_port_id,r.origin_port_name]).concat([[g.origin_port_id,g.origin_port_name]])),'-- All Origins --');
+    msRefresh('vtCallBy');
+    const cBy=msVals('vtCallBy');
+    const terms=((document.getElementById('vtSearch')||{}).value||'').toLowerCase().split(/[,\s]+/).map(t=>t.replace(/-/g,'')).filter(Boolean);
+    const has=(sel,vals)=>!sel.length||vals.some(v=>v!=null&&sel.includes(String(v)));
+    const keep=g=>has(fDept,(g.department_ids||[]).concat((g.requests||[]).map(r=>r.department_id)))&&has(fVen,[g.vendor_id])
+      &&has(fTT,[g.truck_type_id])&&has(fOrg,[g.origin_port_id].concat((g.requests||[]).map(r=>r.origin_port_id)))
+      &&vtCallMatch(g,cBy)&&vtSearchMatch(g,terms);
     const shown=vtData.map((g,i)=>({g:g,i:i})).filter(p=>keep(p.g));
     const cnt=document.getElementById('vtCount');
     if(cnt)cnt.textContent=vtData.length?(shown.length===vtData.length?vtData.length+' trip(s)':shown.length+' of '+vtData.length+' trip(s)'):'';
@@ -5180,7 +5217,7 @@ function scTripDrops(t){
   const one=r=>{
     const f=(k,v)=>v?'<span class="k">'+k+'</span><b>'+esc(v)+'</b>':'';
     return '<div class="sc-tdrop"><div class="h">Drop '+esc(r.drop_no||r.drop_sequence||'-')+(r.request_number?' <span>('+esc(r.request_number)+')</span>':'')+(r.destination_port_name?' &rarr; '+esc(r.destination_port_name):'')+'</div>'+
-      '<div class="g">'+f('Account',r.account_name||'-')+f('Department',r.department_name||'-')+f('Intl MAWB',r.international_mawb||'-')+f('Dom MAWB',r.domestic_mawb||'-')+f('FID',r.fid||'-')+'</div></div>';
+      '<div class="g">'+f('Origin',r.origin_port_name||'-')+f('Account',r.account_name||'-')+f('Department',r.department_name||'-')+f('Intl MAWB',r.international_mawb||'-')+f('Dom MAWB',r.domestic_mawb||'-')+f('FID',r.fid||'-')+'</div></div>';
   };
   const head=rs.slice(0,3).map(one).join('');
   const rest=rs.slice(3);
@@ -5188,7 +5225,13 @@ function scTripDrops(t){
 }
 function scTripStage(t){
   const rs=t.requests||[],f=rs[0]||{};
-  if(!t.in_progress)return 'Not started';
+  if(!t.in_progress)return t.multi_pickup?'Not started &middot; '+(t.pickups||[]).length+' pickups':'Not started';
+  if(t.multi_pickup&&!t.all_departed){
+    const ps=t.pickups||[],cur=ps.find(p=>p.current),done=ps.filter(p=>p.departed).length;
+    if(!cur)return 'Pickup '+done+' of '+ps.length+' done - choose the next pickup';
+    const st=cur.end_loading?'Step 4: ready to depart':cur.closed?'Step 3: End loading':'Step 2: pickup scan';
+    return 'Pickup '+(done+1)+' of '+ps.length+' ('+cur.origin_port_name+'): '+st;
+  }
   if(t.status_id===3){
     const d=rs[0];
     return d?'In Transit - next: Drop '+(d.drop_no||d.drop_sequence||1):'In Transit';
@@ -5253,13 +5296,13 @@ function scDropNo(r,i){return r.drop_no||r.drop_sequence||(i+1)}
 const scRemarkDraft={};  // remarks typed per drop, kept while the trip screen refreshes
 function scDropCard(t,r,i,prevNo){
   const no=scDropNo(r,i);
-  const departed=t.status_id===3;
+  const departed=t.multi_pickup?!!t.all_departed:t.status_id===3;
   const myTurn=departed&&r.is_next_drop;
   const arrived=!!r.arrived_dest_datetime;
   const closed=!!r.unload_scan_closed;
   const done=r.status_id===4;   // Delivered (a time typed on the Masterlist alone does not finish it)
   let wait='';
-  if(!departed)wait='Complete Step 4 (Depart) first';
+  if(!departed)wait=t.multi_pickup?'Finish every pickup (Depart) first':'Complete Step 4 (Depart) first';
   else if(!r.is_next_drop)wait=(String(prevNo).indexOf('\u2013')>=0?'Finish Drops ':'Finish Drop ')+prevNo+' first';
   // a) arrived at destination
   let a='<div class="sc-step"><div class="sc-dot '+(arrived?'done':myTurn?'now':'')+'">a</div><div class="sc-body"><div class="t">Arrived at destination <span class="sc-badge b">Drop '+no+'</span></div>';
@@ -5303,14 +5346,14 @@ const scStopIds={};   // lead request id -> every request id of its stop
 function scStopCard(t,st,prevNo){
   const rs=st.map(x=>x.r),lead=rs[0],lbl=scStopLabel(st);
   scStopIds[lead.id]=rs.map(r=>r.id);
-  const departed=t.status_id===3;
+  const departed=t.multi_pickup?!!t.all_departed:t.status_id===3;
   const myTurn=departed&&lead.is_next_drop;
   const arrived=rs.every(r=>r.arrived_dest_datetime);
   const closed=rs.every(r=>r.unload_scan_closed);
   const done=rs.every(r=>r.status_id===4);
   const sum=k=>rs.reduce((n,r)=>n+(+r[k]||0),0);
   let wait='';
-  if(!departed)wait='Complete Step 4 (Depart) first';
+  if(!departed)wait=t.multi_pickup?'Finish every pickup (Depart) first':'Complete Step 4 (Depart) first';
   else if(!lead.is_next_drop)wait=(String(prevNo).indexOf('\u2013')>=0?'Finish Drops ':'Finish Drop ')+prevNo+' first';
   const startU=rs.map(r=>r.start_unloading_datetime).filter(Boolean).sort()[0];
   let a='<div class="sc-step"><div class="sc-dot '+(arrived?'done':myTurn?'now':'')+'">a</div><div class="sc-body"><div class="t">Arrived at destination <span class="sc-badge b">Drops '+lbl+'</span></div>';
@@ -5387,12 +5430,13 @@ function renderScanTrip(){
   else steps+='<button class="sc-btn warn" onclick="scAct(\'depart\')"><i class="fas fa-truck"></i> Depart</button>';
   steps+='</div></div>';
 
+  if(t.multi_pickup)steps=scPickupStops(t);
   let body='<div class="sc-card"><h5><i class="fas fa-route"></i> '+esc(t.trip_id)+'</h5>'+
     '<div class="sc-hint">Final call: <strong>'+esc(t.final_call_datetime?fmtD(t.final_call_datetime):'-')+'</strong><br>Driver: <strong>'+esc((t.driver&&t.driver.driver_name)|| (t.driver&&t.driver.username)||'-')+'</strong>'+
     (t.driver&&t.driver.plate_number?' &middot; Truck <strong>'+esc(t.driver.plate_number)+'</strong>':'')+
     '<br>Drops: <strong>'+(t.delivered_drops||0)+' of '+(t.total_drops||rs.length)+' delivered</strong></div></div>';
   body+='<div id="scLateWrap"></div>';
-  body+='<div class="sc-card"><h5><i class="fas fa-list-ol"></i> Trip steps</h5>'+steps+'</div>';
+  body+=t.multi_pickup?steps:'<div class="sc-card"><h5><i class="fas fa-list-ol"></i> Trip steps</h5>'+steps+'</div>';
   // Drops next to each other that go to the same destination are one stop (steps a-d once).
   const stops=[];
   rs.forEach((r,i)=>{const last=stops[stops.length-1];if(last&&r.stop_lead_id&&last[0].r.stop_lead_id===r.stop_lead_id)last.push({r,i});else stops.push([{r,i}])});
@@ -5406,17 +5450,66 @@ function renderScanTrip(){
   scanShell(esc(t.trip_id),body,scanBack('Trips','scanHome()'));
   scLoadThumbs();
 }
-async function scConfirmArrival(){
-  const t=scanCur;if(!t)return;
-  const ok=await scanModal({title:'Arrived at pickup?',icon:'flag',ok:'Yes, I have arrived',
-    html:'<p>Record <strong>Arrived at pickup</strong> for trip <strong>'+esc(t.trip_id)+'</strong> now?</p>'+
-      '<p class="sc-hint" style="margin-top:8px">The time is saved straight away and cannot be undone. Once this trip starts, you must finish it to the last drop before starting another trip.</p>'});
-  if(ok)scAct('pickup-arrival');
+/* Trip with several pickup stops (origin ports of the same city): one card per pickup, with
+   its origin port and requests. The driver chooses which pickup to arrive at; steps 1-4 then
+   run for that pickup only. After Depart, the next pickup is chosen; the drops start once
+   every pickup has departed. */
+function scPickupStops(t){
+  const ps=t.pickups||[],rs=t.requests||[];
+  const cur=ps.find(p=>p.current);
+  const done=ps.filter(p=>p.departed).length;
+  let h='<div class="sc-card"><h5><i class="fas fa-warehouse"></i> Pickups ('+done+' of '+ps.length+' done)</h5><div class="sc-hint">This trip picks up at <strong>'+ps.length+' origin ports</strong>. '+
+    (t.all_departed?'Every pickup is done &mdash; continue with the drops below.':cur?'Finish this pickup (steps 1&ndash;4) before going to the next one.':'Choose which pickup you are going to first and tap <strong>Arrived at pickup</strong> on it.')+'</div></div>';
+  ps.forEach((p,pi)=>{
+    const mine=rs.filter(r=>r.origin_port_id===p.origin_port_id);
+    const tm=k=>(mine.find(r=>r[k])||{})[k];
+    const badge=p.departed?'<span class="sc-badge g">Departed</span>':p.current?'<span class="sc-badge y">In progress</span>':'<span class="sc-badge">To pick up</span>';
+    h+='<div class="sc-card sc-pickup'+(p.current?' sc-cur':'')+'" data-origin="'+p.origin_port_id+'"><div class="sc-step" style="border:0;padding:0 0 8px">'+
+      '<div class="sc-dot '+(p.departed?'done':p.current?'now':'')+'" style="width:34px;height:34px;font-size:14px"><i class="fas fa-warehouse"></i></div>'+
+      '<div class="sc-body"><div class="t">Pickup: '+esc(p.origin_port_name||'-')+' '+badge+'</div>'+
+      '<div class="sc-stop-list">'+mine.map(r=>'<div><span class="sc-badge b">Drop '+esc(r.drop_no||r.drop_sequence||'-')+'</span> '+esc(r.request_number||'')+' &middot; '+esc(r.account_name||'')+(r.destination_port_name?' &rarr; '+esc(r.destination_port_name):'')+'</div>').join('')+'</div></div></div>';
+    const o=p.origin_port_id;
+    if(p.departed){
+      h+='<div class="s" style="padding-left:4px">Arrived '+scTs(p.arrived_at)+' &middot; '+p.scanned_count+' bag(s) scanned &middot; End loading '+scTs(tm('end_loading_datetime'))+'</div>';
+    }else if(!p.current){
+      h+=cur?scLockNote('Finish the pickup at '+(cur.origin_port_name||'the current pickup')+' (Depart) first')
+        :'<button class="sc-btn" onclick="scConfirmArrival('+o+')"><i class="fas fa-flag"></i> Arrived at pickup - '+esc(p.origin_port_name||'')+'</button>';
+    }else{
+      const s2=!!p.closed,s3=!!p.end_loading;
+      h+='<div class="sc-step"><div class="sc-dot done">1</div><div class="sc-body"><div class="t">Arrived at pickup</div><div class="s">'+scTs(p.arrived_at)+'</div></div></div>';
+      h+='<div class="sc-step"><div class="sc-dot '+(s2?'done':'now')+'">2</div><div class="sc-body"><div class="t">Pickup scan (scan bags)</div>';
+      if(s2)h+='<div class="s">Ended '+scTs(p.closed_at)+' &middot; '+p.scanned_count+' bag(s) scanned</div>'+(p.remarks?'<div class="s" style="white-space:pre-wrap;color:#E2E8F0"><i class="fas fa-comment-dots"></i> '+esc(p.remarks)+'</div>':'');
+      else if(p.key)h+='<div class="s">Scanned '+p.scanned_count+(p.expected_count==null?'':' of '+p.expected_count)+'</div><button class="sc-btn" onclick="scOpenPickup(\''+esc(p.key)+'\')"><i class="fas fa-barcode"></i> Open pickup scan - '+esc(p.origin_port_name||'')+'</button>';
+      else h+='<div class="s">Waiting for the pickup scan link</div>';
+      h+='</div></div>';
+      h+='<div class="sc-step"><div class="sc-dot '+(s3?'done':s2?'now':'')+'">3</div><div class="sc-body"><div class="t">End loading</div>';
+      if(s3)h+='<div class="s">'+scTs(tm('end_loading_datetime'))+'</div>';
+      else if(!s2)h+=scLockNote('Complete Step 2 (end the pickup scan) first');
+      else h+='<div class="s">Tap once every bag of this pickup is on the truck.</div><button class="sc-btn" onclick="scAct(\'end-loading\',null,'+o+')"><i class="fas fa-box"></i> End loading</button>';
+      h+='</div></div>';
+      h+='<div class="sc-step"><div class="sc-dot '+(s3?'now':'')+'">4</div><div class="sc-body"><div class="t">Depart</div>';
+      if(!s3)h+=scLockNote('Complete Step 3 (End loading) first');
+      else h+='<div class="s">'+(done+1<ps.length?'Then choose your next pickup.':'This is the last pickup - the drops come next.')+'</div><button class="sc-btn warn" onclick="scAct(\'depart\',null,'+o+')"><i class="fas fa-truck"></i> Depart from '+esc(p.origin_port_name||'pickup')+'</button>';
+      h+='</div></div>';
+    }
+    h+='</div>';
+  });
+  return h;
 }
-function scOpenPickup(){
-  const t=scanCur;if(!t||!t.pickup||!t.pickup.key)return;
+let scArrivalOrigin=null;
+async function scConfirmArrival(origin){
+  const t=scanCur;if(!t)return;
+  const p=origin!=null?(t.pickups||[]).find(x=>x.origin_port_id===origin):null;
+  const ok=await scanModal({title:'Arrived at pickup?',icon:'flag',ok:'Yes, I have arrived',
+    html:'<p>Record <strong>Arrived at pickup</strong>'+(p?' at <strong>'+esc(p.origin_port_name||'')+'</strong>':'')+' for trip <strong>'+esc(t.trip_id)+'</strong> now?</p>'+
+      '<p class="sc-hint" style="margin-top:8px">The time is saved straight away and cannot be undone. Once this trip starts, you must finish it to the last drop before starting another trip.</p>'});
+  if(ok)scAct('pickup-arrival',null,origin);
+}
+function scOpenPickup(key){
+  const t=scanCur;if(!t)return;
+  key=key||(t.pickup&&t.pickup.key);if(!key)return;
   scanReturnTrip=t.trip_id;
-  scanRouteGo('#/s/pickup/'+encodeURIComponent(t.pickup.key));
+  scanRouteGo('#/s/pickup/'+encodeURIComponent(key));
 }
 async function scOpenUnload(rid){
   if(scanBusy)return;
@@ -5434,12 +5527,15 @@ async function scOpenUnload(rid){
   }catch(e){scanSiren();scanAlert(e.message)}
   scanBusy=false;
 }
-async function scAct(kind,rid){
+async function scAct(kind,rid,origin){
   if(scanBusy)return;
   scanBusy=true;
   const t=scanCur;
   try{
     let path,opts={method:'POST',json:{}};
+    // Multi-pickup trip: the pickup stop (origin port) the step is for.
+    if(kind==='pickup-arrival')scArrivalOrigin=origin!=null?origin:null;
+    if(origin!=null&&['pickup-arrival','end-loading','depart'].includes(kind))opts.json.origin_port_id=origin;
     if(kind==='pickup-arrival'){path='/api/scan/trips/'+encodeURIComponent(t.trip_id)+'/pickup-arrival'}
     else if(kind==='end-loading'){path='/api/scan/trips/'+encodeURIComponent(t.trip_id)+'/end-loading'}
     else if(kind==='depart'){path='/api/scan/trips/'+encodeURIComponent(t.trip_id)+'/depart'}
@@ -5497,7 +5593,9 @@ async function scLateSend(kind,rid){
     let path;
     if(kind==='pickup-arrival')path='/api/scan/trips/'+encodeURIComponent(t.trip_id)+'/pickup-arrival';
     else path='/api/scan/requests/'+rid+'/'+kind;
-    await scanApi(path,{method:'POST',json:{late_reason:v,geo:await scGeoPayload()}});
+    const j={late_reason:v,geo:await scGeoPayload()};
+    if(kind==='pickup-arrival'&&scArrivalOrigin!=null)j.origin_port_id=scArrivalOrigin;
+    await scanApi(path,{method:'POST',json:j});
     await scanReloadTrip();
     scanOkSound();scanFlash('#10B981');
   }catch(e){scanSiren();scanAlert(e.message)}
@@ -5742,7 +5840,9 @@ async function scWatermarkInfo(file,rid){
     trip:[t.trip_id?'Trip '+t.trip_id:'',r.request_number||'',d.plate_number?'Plate '+d.plate_number:''].filter(Boolean).join(' · '),
     driver:d.driver_name||d.username||''};
 }
-function scDrawWatermark(cx,W,H,info){
+// The watermark is a strip ADDED below the photo (the canvas grows by its height), so it never
+// covers any part of the photo. scWmLayout measures it; scDrawWatermark draws it at y=H.
+function scWmLayout(cx,W,H,info){
   const fs=Math.max(13,Math.round(Math.min(W,H)*0.028));
   const pad=Math.round(fs*0.8),lh=Math.round(fs*1.32);
   const g=info.g||{};
@@ -5762,15 +5862,15 @@ function scDrawWatermark(cx,W,H,info){
   if(info.trip)lines.push([info.trip,fN]);
   if(info.driver)lines.push(['Driver: '+info.driver,fN]);
   lines.push([(info.src==='photo'?'Location: from the photo':'Location: phone at upload')+' · '+(info.timeFrom==='photo'?'time photo was taken':'time of upload')+' · XB Special Projects',fS]);
-  const boxH=pad*2+lines.length*lh;
-  const boxW=Math.min(W-pad*2,Math.max(...lines.map(([t,f])=>{cx.font=f;return cx.measureText(t).width}))+pad*2);
-  const x0=pad,y0=H-boxH-pad;
+  return {lines,fs,pad,lh,bandH:pad*2+lines.length*lh};
+}
+function scDrawWatermark(cx,W,H,info,lay){
+  lay=lay||scWmLayout(cx,W,H,info);
+  const {lines,fs,pad,lh,bandH}=lay;
   cx.save();
-  cx.fillStyle='rgba(0,0,0,0.62)';
-  const rr=Math.round(fs*0.6);
-  cx.beginPath();cx.moveTo(x0+rr,y0);cx.arcTo(x0+boxW,y0,x0+boxW,y0+boxH,rr);cx.arcTo(x0+boxW,y0+boxH,x0,y0+boxH,rr);cx.arcTo(x0,y0+boxH,x0,y0,rr);cx.arcTo(x0,y0,x0+boxW,y0,rr);cx.closePath();cx.fill();
+  cx.fillStyle='#111827';cx.fillRect(0,H,W,bandH);
   cx.fillStyle='#fff';cx.textBaseline='top';
-  lines.forEach(([t,f],i)=>{cx.font=f;cx.fillStyle=i===lines.length-1?'#CBD5E1':'#fff';cx.fillText(t,x0+pad,y0+pad+i*lh+Math.round((lh-fs)/4))});
+  lines.forEach(([t,f],i)=>{cx.font=f;cx.fillStyle=i===lines.length-1?'#CBD5E1':'#fff';cx.fillText(t,pad*2,H+pad+i*lh+Math.round((lh-fs)/4))});
   cx.restore();
 }
 async function scCompress(file,wm){
@@ -5781,9 +5881,11 @@ async function scCompress(file,wm){
     if(!w||!h)return file;
     const k=Math.min(1,SC_PHOTO_MAX/Math.max(w,h));
     const cw=Math.max(1,Math.round(w*k)),ch=Math.max(1,Math.round(h*k));
-    const cv=document.createElement('canvas');cv.width=cw;cv.height=ch;
-    const cx=cv.getContext('2d');cx.fillStyle='#fff';cx.fillRect(0,0,cw,ch);cx.drawImage(img,0,0,cw,ch);
-    if(wm)scDrawWatermark(cx,cw,ch,wm);
+    const cv=document.createElement('canvas');cv.width=cw;
+    const lay=wm?scWmLayout(cv.getContext('2d'),cw,ch,wm):null;
+    cv.height=ch+(lay?lay.bandH:0);          // photo on top, watermark strip below it
+    const cx=cv.getContext('2d');cx.fillStyle='#fff';cx.fillRect(0,0,cw,cv.height);cx.drawImage(img,0,0,cw,ch);
+    if(wm)scDrawWatermark(cx,cw,ch,wm,lay);
     const blob=await new Promise(r=>cv.toBlob(r,'image/jpeg',SC_PHOTO_Q));
     if(!blob||(!wm&&blob.size>=file.size))return file;
     const base=String(file.name||'photo').replace(/\.[^.]*$/,'')||'photo';
@@ -5941,8 +6043,10 @@ async function scPickRemSave(key){
 }
 function renderScanKey(kind,key){
   const s=scanSum;
-  const title=kind==='pickup'?'Pickup scan':'Unloading scan';
-  let body='';
+  // Multi-pickup trip: this scan link is one pickup stop (origin port).
+  const ps=kind==='pickup'&&s.pickup_stop;
+  const title=kind==='pickup'?'Pickup scan'+(ps?' - '+esc(ps.origin_port_name||''):''):'Unloading scan';
+  let body=ps?'<div class="sc-ok sc-pstop"><i class="fas fa-warehouse"></i> Pickup at <strong>'+esc(ps.origin_port_name||'')+'</strong> (one of '+ps.stops+' pickups on this trip) &middot; only the requests picked up here</div>':'';
   if(s.closed){
     // Ended sessions are read-only: no inputs, only the final summary.
     const list=kind==='pickup'
