@@ -340,8 +340,8 @@ def trip_stop_letters(rows):
     return out
 
 def reletter_trip(base):
-    """Give an open trip's requests their stop letters (see trip_stop_letters). A trip that is
-    completely finished keeps the IDs it had. Returns how many requests changed."""
+    """Give a trip's requests their stop letters (see trip_stop_letters) - open or finished
+    trips alike. Returns how many requests changed."""
     if not base or str(base).startswith("req-"):
         return 0
     if LOCAL_MODE:
@@ -351,7 +351,7 @@ def reletter_trip(base):
         rows = [r for r in db_q("""SELECT id, trip_id, drop_sequence, destination_port_id, status_id FROM truck_requests
                 WHERE status_id<>1 AND drop_sequence IS NOT NULL AND (trip_id=%s OR trip_id LIKE %s)""", (base, base + "-_"))
                 if trip_base(r.get("trip_id")) == base]
-    if not rows or not any(r.get("status_id") in (2, 3, 6) for r in rows):
+    if not rows:
         return 0
     # Cancelled / Foul Trip requests are not on the route any more: they keep their ID and
     # do not split or join stops.
@@ -363,11 +363,19 @@ def reletter_trip(base):
         if r.get("trip_id") == want:
             continue
         changed += 1
-        if LOCAL_MODE:
-            r["trip_id"] = want
-        else:
-            db_x("UPDATE truck_requests SET trip_id=%s WHERE id=%s", (want, r["id"]))
+        _set_trip_id_everywhere(r, want)
     return changed
+
+def _set_trip_id_everywhere(r, want):
+    """New trip ID on the request and on its copies in the truck history archive."""
+    if LOCAL_MODE:
+        r["trip_id"] = want
+        for h in _store.get("truck_request_history", []):
+            if h.get("truck_request_id") == r["id"]:
+                h["trip_id"] = want
+        return
+    db_x("UPDATE truck_requests SET trip_id=%s WHERE id=%s", (want, r["id"]))
+    db_x("UPDATE truck_request_history SET trip_id=%s WHERE truck_request_id=%s", (want, r["id"]))
 
 def trip_base(tid):
     """Shared base of a trip id ('ABC-00001-A' -> 'ABC-00001'); groups a batch."""
@@ -1161,24 +1169,27 @@ def normalise_trip_drop_numbers():
     fixed, trucks = 0, set()
     for base, rs in groups.items():
         rs.sort(key=lambda r: (r.get("drop_sequence") or 0, r.get("id") or 0))
-        want = [(i + 1, f"{base}-{_trip_letter(i + 1)}") for i in range(len(rs))]
-        if any(r.get("status_id") in (2, 3, 6) for r in rs):
-            # Open trip: letters by stop (same destination back to back share a letter);
-            # Cancelled / Foul Trip members keep theirs.
-            live = [dict(r, drop_sequence=w[0]) for r, w in zip(rs, want) if r.get("status_id") not in (5, 7)]
-            stop = trip_stop_letters(live)
-            want = [(w[0], f"{base}-{stop[r['id']]}" if r["id"] in stop else r.get("trip_id"))
-                    for r, w in zip(rs, want)]
+        # Every trip, open or finished: letters by stop (same destination back to back share
+        # a letter). The old version gave finished trips one letter per drop and wrote it
+        # back on every start-up (11ELEVEN-00713 became -A..-H after delivery). Cancelled /
+        # Foul Trip members keep their own ID.
+        live = [dict(r, drop_sequence=i + 1) for i, r in enumerate(rs) if r.get("status_id") not in (5, 7)]
+        stop = trip_stop_letters(live)
+        want = [(i + 1, f"{base}-{stop[r['id']]}" if r["id"] in stop else r.get("trip_id"))
+                for i, r in enumerate(rs)]
         if [(r.get("drop_sequence"), r.get("trip_id")) for r in rs] == want:
             continue
         fixed += 1
         for r, (seq, tid) in zip(rs, want):
             if r.get("drop_sequence") == seq and r.get("trip_id") == tid:
                 continue
-            if LOCAL_MODE:
-                r["drop_sequence"], r["trip_id"] = seq, tid
-            else:
-                db_x("UPDATE truck_requests SET drop_sequence=%s, trip_id=%s WHERE id=%s", (seq, tid, r["id"]))
+            if r.get("drop_sequence") != seq:
+                if LOCAL_MODE:
+                    r["drop_sequence"] = seq
+                else:
+                    db_x("UPDATE truck_requests SET drop_sequence=%s WHERE id=%s", (seq, r["id"]))
+            if r.get("trip_id") != tid:
+                _set_trip_id_everywhere(r, tid)   # request + truck history archive
             if r.get("status_id") in (2, 3, 6, 7):
                 if r.get("assigned_truck_id"):
                     trucks.add(r["assigned_truck_id"])
