@@ -243,58 +243,62 @@ def _is_first_drop(drop_sequence):
     except (TypeError, ValueError):
         return True
 
+# --- Rate Card Management: rates by origin CITY -> destination CITY ------------------------
+# A trip is priced on ONE rate card: the vendor / truck type / origin city of the trip and the
+# destination city of drop 1, valid on the trip's price date (trip_price_date). Rate/Trip is
+# charged once (drop 1); every further destination PORT of the trip - in the same city or not -
+# adds the card's Additional drop rate (stored in default_rate); a request going to a port the
+# trip already visits adds nothing.
+
+def city_norm(c):
+    return re.sub(r"\s+", " ", str(c or "")).strip().lower()
+
+_PORT_CITY = {"at": 0.0, "map": {}}
+
+def _port_city_map(force=False):
+    now = time.time()
+    if force or now - _PORT_CITY["at"] > 10:
+        rows = _store["ports"] if LOCAL_MODE else db_q("SELECT id, name, city FROM ports")
+        _PORT_CITY["map"] = {r["id"]: (str(r.get("city") or "").strip() or str(r.get("name") or "").strip())
+                             for r in rows}
+        _PORT_CITY["at"] = now
+    return _PORT_CITY["map"]
+
+def port_city(port_id):
+    """The city of a port for rate cards: its City, else (no city set) the port's own name."""
+    if not port_id:
+        return ""
+    m = _port_city_map()
+    if port_id not in m:
+        m = _port_city_map(force=True)
+    return m.get(port_id, "")
+
+def card_origin_city(card):
+    return str((card or {}).get("origin_city") or "").strip() or port_city((card or {}).get("origin_port_id"))
+
+def card_dest_city(card):
+    return str((card or {}).get("destination_city") or "").strip() or port_city((card or {}).get("destination_port_id"))
+
 def compute_rate(rate_match, dest_port_id, drop_sequence=None):
     """Price of one request on a given rate card (see rate_basis)."""
     return rate_basis(rate_match, dest_port_id, drop_sequence)[0]
 
-def rate_basis(rate_match, dest_port_id, drop_sequence=None):
-    """(amount, basis label) for a request's destination on one rate card.
-
-    - drop 1 (or no trip) going to the card's Main Destination -> Rate/Trip
-    - destination listed as an Additional Destination Drop      -> that drop's rate
-    - anything else -> Default Rate
-    A later drop (2, 3, ...) is an extra stop on the same trip, never a trip of its own:
-    it never gets Rate/Trip, even when it goes to the Main Destination."""
+def rate_basis(rate_match, dest_port_id=None, drop_sequence=None):
+    """(amount, basis) of a request on a card without trip context: drop 1 -> Rate/Trip,
+    a later drop -> Additional drop rate (price_request also knows the ports already visited)."""
     if not rate_match: return 0, ""
-    if _is_first_drop(drop_sequence) and rate_match.get("destination_port_id") == dest_port_id:
+    if _is_first_drop(drop_sequence):
         return float(rate_match.get("rate_per_trip", 0) or 0), "Rate/Trip"
-    for d in _rate_drops(rate_match):
-        if isinstance(d, dict) and d.get("port_id") == dest_port_id:
-            return float(d.get("rate_per_trip", 0) or 0), "Additional Destination Drop"
-    return float(rate_match.get("default_rate", 0) or 0), "Default Rate"
+    return float(rate_match.get("default_rate", 0) or 0), "Additional drop"
 
 def pick_rate(cards, dest_port_id, primary_dest=None, drop_sequence=None):
-    """Choose the rate card that prices a request (cards = in-range active cards for its
-    vendor / truck type / origin) and price it. Returns (card, amount, basis).
-
-    Drop 1 (or a request without a trip):
-      1. a card whose Main Destination is its destination -> Rate/Trip;
-      2. otherwise a card listing the destination as an Additional Destination Drop -> that rate;
-      3. otherwise the first card -> Default Rate.
-    Drop 2, 3, ... (extra stops, billed on the trip's card - the card whose Main
-    Destination is drop 1's destination):
-      - destination listed as one of its Additional Destination Drops -> that drop's rate;
-      - otherwise -> its Default Rate (also when the stop is the Main Destination again).
-      When drop 1's destination has no card: a card listing the stop as a drop, else the
-      first card's Default Rate."""
+    """cards are the trip's in-range cards for its vendor / truck type / origin city /
+    drop-1 destination city, latest-starting first: the first one prices it (rate_basis)."""
     cards = [c for c in (cards or []) if c]
     if not cards:
         return None, 0, ""
-    with_drop = [c for c in cards if any(isinstance(d, dict) and d.get("port_id") == dest_port_id
-                                         for d in _rate_drops(c))]
-    if _is_first_drop(drop_sequence):
-        card = next((c for c in cards if c.get("destination_port_id") == dest_port_id), None)
-        if not card:
-            card = next((c for c in with_drop if primary_dest and c.get("destination_port_id") == primary_dest),
-                        with_drop[0] if with_drop else None)
-        if not card:
-            card = next((c for c in cards if primary_dest and c.get("destination_port_id") == primary_dest), cards[0])
-    else:
-        card = next((c for c in cards if primary_dest and c.get("destination_port_id") == primary_dest), None)
-        if not card:
-            card = with_drop[0] if with_drop else cards[0]
-    amt, basis = rate_basis(card, dest_port_id, drop_sequence)
-    return card, amt, basis
+    amt, basis = rate_basis(cards[0], dest_port_id, drop_sequence)
+    return cards[0], amt, basis
 
 # Status transition rules:
 # Pending(1)/Allocated(2) -> can go to: Allocated(2), In Transit(3), Delivered(4), Cancelled(5), On Hold(6), Foul Trip(7)
@@ -641,6 +645,7 @@ def apply_trip_order(base, ordered):
                      (_trip_estimated_cost(row, seq, ordered[0].get("destination_port_id")), row["id"]))
     # Trip letters by stop (same destination back to back share one letter).
     changed += reletter_trip(base)
+    reprice_trip(base)   # shares follow the new drop order (Rate/Trip on drop 1, extra ports)
     return changed
 
 def resequence_trip(base, ordered=None):
@@ -713,27 +718,70 @@ def rate_in_range(rate, ref_date):
     return True
 
 RATE_CARD_COLS = """id, vendor_id, truck_type_id, origin_port_id, rate_per_trip, default_rate,
-    destination_drops, destination_port_id, effective_date, expiry_date, foul_trip_pct, fuel_surcharge_pct"""
+    destination_drops, destination_port_id, effective_date, expiry_date, foul_trip_pct, fuel_surcharge_pct,
+    origin_city, destination_city"""
 
-def rate_cards(vendor_id, truck_type_id, origin_port_id, booking_date=None, cache=None):
-    """Active rate cards for a vendor / truck type / origin that are valid on booking_date."""
-    if not vendor_id or not truck_type_id or not origin_port_id:
+def _all_vendor_cards(vendor_id, truck_type_id):
+    if LOCAL_MODE:
+        return [vr for vr in _store["vendor_rates"]
+                if vr.get("vendor_id") == vendor_id and vr.get("truck_type_id") == truck_type_id and vr.get("is_active", True)]
+    try:
+        return db_q(f"SELECT {RATE_CARD_COLS} FROM vendor_rates WHERE vendor_id=%s AND truck_type_id=%s AND is_active=1 ORDER BY id",
+                    (vendor_id, truck_type_id))
+    except Exception:   # V56 not applied yet: no city columns (cities come from the ports)
+        return db_q("""SELECT id, vendor_id, truck_type_id, origin_port_id, rate_per_trip, default_rate, destination_drops,
+            destination_port_id, effective_date, expiry_date, foul_trip_pct, fuel_surcharge_pct FROM vendor_rates
+            WHERE vendor_id=%s AND truck_type_id=%s AND is_active=1 ORDER BY id""", (vendor_id, truck_type_id))
+
+def rate_cards(vendor_id, truck_type_id, origin_city, dest_city=None, ref_date=None, cache=None):
+    """Active rate cards of a vendor / truck type / origin city (and destination city when
+    given) that are valid on ref_date, the latest-starting first."""
+    if not vendor_id or not truck_type_id or not city_norm(origin_city):
         return []
-    key = (vendor_id, truck_type_id, origin_port_id)
+    key = ("cards", vendor_id, truck_type_id)
     if cache is not None and key in cache:
         cards = cache[key]
     else:
-        if LOCAL_MODE:
-            cards = [vr for vr in _store["vendor_rates"]
-                     if vr.get("vendor_id") == vendor_id and vr.get("truck_type_id") == truck_type_id
-                     and vr.get("origin_port_id") == origin_port_id and vr.get("is_active", True)]
-        else:
-            cards = db_q(f"SELECT {RATE_CARD_COLS} FROM vendor_rates WHERE vendor_id=%s AND truck_type_id=%s AND origin_port_id=%s AND is_active=1 ORDER BY id", key)
+        cards = _all_vendor_cards(vendor_id, truck_type_id)
         if cache is not None:
             cache[key] = cards
-    if booking_date is not None:
-        cards = [c for c in cards if rate_in_range(c, booking_date)]
-    return cards
+    oc = city_norm(origin_city)
+    cards = [c for c in cards if city_norm(card_origin_city(c)) == oc]
+    if dest_city is not None:
+        dc = city_norm(dest_city)
+        cards = [c for c in cards if city_norm(card_dest_city(c)) == dc]
+    if ref_date is not None:
+        cards = [c for c in cards if rate_in_range(c, ref_date)]
+    return sorted(cards, key=lambda c: (str(c.get("effective_date") or ""), c.get("id") or 0), reverse=True)
+
+def _trip_members(base, cache=None):
+    """Members of a trip for pricing (Cancelled left out)."""
+    if not base:
+        return []
+    key = ("trip", base)
+    if cache is not None and key in cache:
+        return cache[key]
+    if LOCAL_MODE:
+        rows = [r for r in _store["truck_requests"] if r.get("trip_id") and trip_base(r["trip_id"]) == base]
+    else:
+        rows = [r for r in db_q("""SELECT id, trip_id, drop_sequence, origin_port_id, destination_port_id, status_id,
+            arrived_pickup_datetime, final_call_datetime, call_datetime, booking_date FROM truck_requests
+            WHERE trip_id=%s OR trip_id LIKE %s""", (base, f"{base}-%")) if trip_base(r.get("trip_id")) == base]
+    rows = [r for r in rows if r.get("status_id") != 5]
+    if cache is not None:
+        cache[key] = rows
+    return rows
+
+def trip_price_date(row, members=None):
+    """The date a trip is priced on (rate card and Fuel Surcharge / VAT validity): its
+    Arrived pickup date; before the driver arrives, the Final Call date, else the Initial
+    Call (TBC) date, else the booking date."""
+    rows = list(members or []) or [row]
+    for k in ("arrived_pickup_datetime", "final_call_datetime", "call_datetime", "booking_date"):
+        vals = sorted(str(r.get(k))[:10] for r in rows + [row] if r.get(k))
+        if vals:
+            return vals[0]
+    return datetime.now(_GMT8).strftime("%Y-%m-%d")
 
 def trip_primary_dest(row, cache=None):
     """Destination of drop 1 of the request's trip (its own destination when it has no trip)."""
@@ -757,50 +805,126 @@ def trip_primary_dest(row, cache=None):
     return dest or row.get("destination_port_id")
 
 def price_request(row, vendor_id, truck_type_id, primary_dest=None, cache=None, drop_seq=None):
-    """(rate card, amount, basis) pricing one request - see pick_rate for the rules.
-    drop_seq overrides the row's own drop number (used while a trip is being built)."""
+    """(rate card, amount, basis) of one request - its share of the trip's price:
+      drop 1                                  -> Rate/Trip
+      a port the trip already visits earlier  -> 0 ("Same destination port")
+      any other port                          -> Additional drop rate
+    on the trip's card (vendor / truck type / origin city / destination city of drop 1, valid
+    on the trip's price date). drop_seq overrides the row's own drop number (a trip being built)."""
     seq = drop_seq if drop_seq is not None else row.get("drop_sequence")
-    if primary_dest is None and not _is_first_drop(seq):
-        primary_dest = trip_primary_dest(row)
-    cards = rate_cards(vendor_id, truck_type_id, row.get("origin_port_id"), row.get("booking_date"), cache)
-    return pick_rate(cards, row.get("destination_port_id"), primary_dest, seq)
+    base = trip_base(row.get("trip_id"))
+    members = _trip_members(base, cache) if base else []
+    if primary_dest is None:
+        primary_dest = row.get("destination_port_id") if _is_first_drop(seq) else trip_primary_dest(row)
+    origin = row.get("origin_port_id")
+    if base and not _is_first_drop(seq):
+        first = min((m for m in members if m.get("drop_sequence") is not None),
+                    key=lambda m: (m.get("drop_sequence"), m.get("id") or 0), default=None)
+        origin = (first or {}).get("origin_port_id") or origin   # same city for every pickup
+    cards = rate_cards(vendor_id, truck_type_id, port_city(origin), port_city(primary_dest),
+                       trip_price_date(row, members), cache)
+    if not cards:
+        return None, 0, ""
+    card = cards[0]
+    if _is_first_drop(seq):
+        return card, float(card.get("rate_per_trip", 0) or 0), "Rate/Trip"
+    dest = row.get("destination_port_id")
+    try:
+        s = int(seq)
+    except (TypeError, ValueError):
+        s = None
+    earlier = {primary_dest} | {m.get("destination_port_id") for m in members
+                                if m.get("id") != row.get("id") and s is not None
+                                and m.get("drop_sequence") is not None and m.get("drop_sequence") < s}
+    if dest in earlier:
+        return card, 0.0, "Same destination port"
+    return card, float(card.get("default_rate", 0) or 0), "Additional drop"
+
+def trip_quote(vendor_id, truck_type_id, dest_ports, origin_port_id, ref_date, cache=None):
+    """Price of a trip being planned (Pending Allocation): Rate/Trip of the card for drop 1's
+    destination city + Additional drop rate x each further distinct destination port.
+    Returns (card, total) - card None when the vendor has no rate."""
+    dest_ports = [d for d in dest_ports if d]
+    if not dest_ports:
+        return None, 0.0
+    cards = rate_cards(vendor_id, truck_type_id, port_city(origin_port_id), port_city(dest_ports[0]), ref_date, cache)
+    if not cards:
+        return None, 0.0
+    card = cards[0]
+    extra = len(dict.fromkeys(dest_ports)) - 1
+    return card, float(card.get("rate_per_trip") or 0) + extra * float(card.get("default_rate") or 0)
+
+def reprice_trip(base):
+    """Estimated Cost of every open request (Allocated / In Transit / On Hold) of a trip from
+    its rate card - run after a trip is built or changed so shares follow the drop order."""
+    if not base:
+        return 0
+    cache, n = {}, 0
+    if LOCAL_MODE:
+        rows = [r for r in _store["truck_requests"] if r.get("trip_id") and trip_base(r["trip_id"]) == base
+                and r.get("status_id") in (2, 3, 6)]
+    else:
+        rows = [r for r in db_q("""SELECT tr.id, tr.trip_id, tr.drop_sequence, tr.origin_port_id, tr.destination_port_id,
+            tr.status_id, tr.arrived_pickup_datetime, tr.final_call_datetime, tr.call_datetime, tr.booking_date,
+            COALESCE(tr.vendor_id, tk.vendor_id) AS v_id, COALESCE(tr.truck_type_id, tk.truck_type_id) AS tt_id,
+            tr.estimated_cost FROM truck_requests tr LEFT JOIN trucks tk ON tk.id=tr.assigned_truck_id
+            WHERE tr.status_id IN (2,3,6) AND (tr.trip_id=%s OR tr.trip_id LIKE %s)""", (base, f"{base}-%"))
+                if trip_base(r.get("trip_id")) == base]
+    for r in rows:
+        if LOCAL_MODE:
+            truck = next((t for t in _store["trucks"] if t["id"] == r.get("assigned_truck_id")), None) if r.get("assigned_truck_id") else None
+            vid = r.get("vendor_id") or (truck or {}).get("vendor_id")
+            ttid = r.get("truck_type_id") or (truck or {}).get("truck_type_id")
+        else:
+            vid, ttid = r.get("v_id"), r.get("tt_id")
+        card, est, _ = price_request(r, vid, ttid, None, cache)
+        if not card:
+            continue
+        if abs(float(r.get("estimated_cost") or 0) - est) > 0.004:
+            n += 1
+            if LOCAL_MODE:
+                r["estimated_cost"] = est
+            else:
+                db_x("UPDATE truck_requests SET estimated_cost=%s WHERE id=%s", (est, r["id"]))
+    return n
 
 def find_best_rate(vendor_id, truck_type_id, origin_port_id, dest_port_id, booking_date=None):
-    cards = rate_cards(vendor_id, truck_type_id, origin_port_id, booking_date)
-    return pick_rate(cards, dest_port_id)[0]
+    cards = rate_cards(vendor_id, truck_type_id, port_city(origin_port_id), port_city(dest_port_id), booking_date)
+    return cards[0] if cards else None
 
 def best_rate_for(vendor_id, truck_type_id, origin_port_id, dest_port_id, booking_date=None):
     """Same match as find_best_rate (kept for older callers)."""
     return find_best_rate(vendor_id, truck_type_id, origin_port_id, dest_port_id, booking_date=booking_date)
 
-def backfill_rate_estimated_costs(vendor_id, truck_type_id, origin_port_id):
-    """Re-price every allocated / finished request on a rate card's vendor, truck type and
-    origin after the card changed. Foul Trips never carry an Actual Cost."""
-    if LOCAL_MODE:
-        if not rate_cards(vendor_id, truck_type_id, origin_port_id): return
-        pcache = {}
-        for r in _store["truck_requests"]:
-            if not r.get("assigned_truck_id") or r.get("status_id") not in (2, 3, 4, 5, 7): continue
-            truck = next((t for t in _store["trucks"] if t["id"] == r["assigned_truck_id"]), None)
-            if not truck or truck.get("vendor_id") != vendor_id or truck.get("truck_type_id") != truck_type_id \
-                    or r.get("origin_port_id") != origin_port_id:
-                continue
-            _, est, _ = price_request(r, vendor_id, truck_type_id, trip_primary_dest(r, pcache))
-            r["estimated_cost"] = est
-            r["actual_cost"] = est if r.get("status_id") == 4 else 0
+def backfill_rate_estimated_costs(vendor_id, truck_type_id, origin_city):
+    """Re-price the open trips (Allocated / In Transit / On Hold) of a rate card's vendor,
+    truck type and origin city after the card changed. Delivered and Foul Trip requests are
+    priced by Cost Analysis (with any Edit Cost of their trip)."""
+    oc = city_norm(origin_city)
+    if not vendor_id or not truck_type_id or not oc:
         return
-    if not rate_cards(vendor_id, truck_type_id, origin_port_id): return
-    match_reqs = db_q("""SELECT tr.id, tr.trip_id, tr.assigned_truck_id, tr.origin_port_id, tr.destination_port_id,
-        tr.drop_sequence, tr.status_id, COALESCE(DATE(tr.booking_date), DATE(tr.created_at)) as booking_date
-        FROM truck_requests tr
-        JOIN trucks tk ON tr.assigned_truck_id=tk.id
-        WHERE tk.vendor_id=%s AND tk.truck_type_id=%s AND tr.origin_port_id=%s AND tr.status_id IN (2,3,4,5,7)""",
-        (vendor_id, truck_type_id, origin_port_id))
-    pcache, ccache = {}, {}
-    for mr in match_reqs:
-        _, est, _ = price_request(mr, vendor_id, truck_type_id, trip_primary_dest(mr, pcache), ccache)
-        db_x("UPDATE truck_requests SET estimated_cost=%s, actual_cost=%s WHERE id=%s",
-             (est, est if mr.get("status_id") == 4 else 0, mr["id"]))
+    if LOCAL_MODE:
+        bases = set()
+        for r in _store["truck_requests"]:
+            if r.get("status_id") not in (2, 3, 6) or not r.get("trip_id"):
+                continue
+            truck = next((t for t in _store["trucks"] if t["id"] == r.get("assigned_truck_id")), None) if r.get("assigned_truck_id") else None
+            if (r.get("vendor_id") or (truck or {}).get("vendor_id")) != vendor_id:
+                continue
+            if (r.get("truck_type_id") or (truck or {}).get("truck_type_id")) != truck_type_id:
+                continue
+            if city_norm(port_city(r.get("origin_port_id"))) == oc:
+                bases.add(trip_base(r["trip_id"]))
+    else:
+        rows = db_q("""SELECT tr.trip_id, tr.origin_port_id FROM truck_requests tr
+            LEFT JOIN trucks tk ON tr.assigned_truck_id=tk.id
+            WHERE tr.status_id IN (2,3,6) AND tr.trip_id IS NOT NULL
+            AND COALESCE(tr.vendor_id, tk.vendor_id)=%s AND COALESCE(tr.truck_type_id, tk.truck_type_id)=%s""",
+            (vendor_id, truck_type_id))
+        bases = {trip_base(r["trip_id"]) for r in rows if city_norm(port_city(r.get("origin_port_id"))) == oc}
+    for b in bases:
+        if b:
+            reprice_trip(b)
 
 def _rate_groups(active):
     """Split a truck's open requests into their trips; each trip is priced on its own."""
@@ -4906,6 +5030,7 @@ def _allocate_vendor(pid, user, body, vendor_id, consolidate_pa_ids):
             p["allocated_by"] = email
             p["allocated_at"] = nows()
         reletter_trip(base)   # same destination back to back -> one letter
+        reprice_trip(base)    # one trip, one card: Rate/Trip once, extra ports at the Additional drop rate
         return {"ok": True, "trip_id": base}
     vendor = db_1("SELECT id FROM vendors WHERE id=%s AND is_active=1", (vendor_id,))
     if not vendor: raise HTTPException(400, "Vendor not found")
@@ -4952,6 +5077,7 @@ def _allocate_vendor(pid, user, body, vendor_id, consolidate_pa_ids):
         _log_status(p["truck_request_id"], p.get("status_id") or 1, 2, "Pending Allocation: allocated to vendor", email)
         db_x("UPDATE pending_allocations SET suggested_truck_id=NULL, is_accepted=1, allocated_by=%s, allocated_at=NOW() WHERE id=%s", (email, p["id"]))
     reletter_trip(base)   # same destination back to back -> one letter
+    reprice_trip(base)    # one trip, one card: Rate/Trip once, extra ports at the Additional drop rate
     return {"ok": True, "trip_id": base}
 
 @app.post("/api/pending-allocations/vendor-suggestion")
@@ -4985,7 +5111,8 @@ async def vendor_suggestion(request: Request):
     else:
         reqs = []
         for pid in pids:
-            r = db_1("""SELECT tr.id, tr.origin_port_id, tr.destination_port_id, tr.booking_date FROM pending_allocations pa
+            r = db_1("""SELECT tr.id, tr.origin_port_id, tr.destination_port_id, tr.booking_date, tr.call_datetime,
+                tr.final_call_datetime FROM pending_allocations pa
                 JOIN truck_requests tr ON tr.id=pa.truck_request_id WHERE pa.id=%s""", (pid,))
             if not r: raise HTTPException(404, "Pending request not found")
             reqs.append(r)
@@ -4994,20 +5121,23 @@ async def vendor_suggestion(request: Request):
         port = lambda pid: pn.get(pid, "")
         ttn = (db_1("SELECT name FROM truck_types WHERE id=%s", (tt_id,)) or {}).get("name", "") if tt_id else ""
     main_dest = reqs[0].get("destination_port_id")
-    out = {"truck_type_name": ttn, "main_destination_name": port(main_dest),
-           "origin_name": port(reqs[0].get("origin_port_id")), "suggested": [], "others": [], "no_rate": []}
+    # Rate cards are by city: show the cities the rates are looked up for.
+    out = {"truck_type_name": ttn, "main_destination_name": port_city(main_dest) or port(main_dest),
+           "origin_name": port_city(reqs[0].get("origin_port_id")) or port(reqs[0].get("origin_port_id")),
+           "destination_ports": len(dict.fromkeys(r.get("destination_port_id") for r in reqs if r.get("destination_port_id"))),
+           "suggested": [], "others": [], "no_rate": []}
     if not tt_id:
         out["message"] = "Select a truck type to see the lowest-rate vendor"
         return out
     priced = []
+    # One card per trip: Rate/Trip + Additional drop rate x each further destination port,
+    # on the date the trip will be priced (Final Call, else Initial Call - see trip_price_date).
+    ref_date = trip_price_date(reqs[0], reqs)
+    ccache = {}
     for v in all_v:
-        total, ok = 0.0, True
-        for i, r in enumerate(reqs, start=1):
-            card, amt, _ = price_request(r, v["id"], tt_id, main_dest, drop_seq=i)
-            if not card:
-                ok = False
-                break
-            total += amt
+        card, total = trip_quote(v["id"], tt_id, [r.get("destination_port_id") for r in reqs],
+                                 reqs[0].get("origin_port_id"), ref_date, ccache)
+        ok = bool(card)
         if ok:
             priced.append((round(total, 2), v.get("name") or "", v["id"]))
         else:
@@ -5018,7 +5148,7 @@ async def vendor_suggestion(request: Request):
         out["suggested"] = [{"vendor_id": vid, "vendor_name": n} for t, n, vid in priced if t == best]
         out["others"] = [{"vendor_id": vid, "vendor_name": n} for t, n, vid in priced if t != best]
     else:
-        out["message"] = "No vendor has a rate in Rate Management for this route and truck type"
+        out["message"] = "No vendor has a rate in Rate Card Management for this route (origin city / destination city) and truck type"
     return out
 
 def _check_same_origin_city(pa_ids):
@@ -6393,7 +6523,7 @@ def _pw_ok(password, hashed, salt):
 
 PROTECTED_PAGES = {
     "fleet": "Fleet Management",
-    "rates": "Rate Management",
+    "rates": "Rate Card Management",
     "cost": "Cost Analysis",
     "trip-utilisation": "Trip Utilisation Review",
     "evaluation": "Vendor Speed Performance",
@@ -9552,28 +9682,78 @@ def download_unload_scan(rid: int, request: Request, format: str = "xlsx"):
 # ---------------------------------------------------------------------------
 
 @app.get("/api/vendor-rates")
-def list_rates(request: Request, vendor_name: Optional[str] = None, origin_port_id: Optional[int] = None, destination_port_id: Optional[int] = None):
+def list_rates(request: Request, vendor_name: Optional[str] = None, origin_city: Optional[str] = None,
+               destination_city: Optional[str] = None, truck_type_id: Optional[str] = None,
+               vendor_id: Optional[str] = None, current_only: int = 0,
+               origin_port_id: Optional[int] = None, destination_port_id: Optional[int] = None):
+    """Rate cards (by origin city -> destination city). origin_city / destination_city take
+    several cities separated by '|'; current_only=1 leaves out cards whose Valid end date passed."""
     require_page_unlock(request, "rates")
     get_user(request)
+    return _rate_rows(vendor_name, origin_city, destination_city, truck_type_id, vendor_id, current_only,
+                      origin_port_id, destination_port_id)
+
+def _rate_rows(vendor_name=None, origin_city=None, destination_city=None, truck_type_id=None, vendor_id=None,
+               current_only=0, origin_port_id=None, destination_port_id=None):
     if LOCAL_MODE:
-        rates = [row2d(r) for r in _store["vendor_rates"]]
+        rates = [row2d(r) for r in _store["vendor_rates"] if r.get("is_active", True)]
         for r in rates:
             r["truck_type_name"] = next((t["name"] for t in _store["truck_types"] if t["id"] == r.get("truck_type_id")), "")
             r["origin_port_name"] = next((p["name"] for p in _store["ports"] if p["id"] == r.get("origin_port_id")), "")
             r["destination_port_name"] = next((p["name"] for p in _store["ports"] if p["id"] == r.get("destination_port_id")), "")
-        if vendor_name: rates = [r for r in rates if vendor_name.lower() in (r.get("vendor_name") or "").lower()]
-        if origin_port_id: rates = [r for r in rates if r.get("origin_port_id") == origin_port_id]
-        if destination_port_id: rates = [r for r in rates if r.get("destination_port_id") == destination_port_id]
-        return rates
-    wh, pa = ["vr.is_active=1"], []
-    if vendor_name: wh.append("vr.vendor_name LIKE %s"); pa.append(f"%{vendor_name}%")
-    if origin_port_id: wh.append("vr.origin_port_id=%s"); pa.append(origin_port_id)
-    if destination_port_id: wh.append("vr.destination_port_id=%s"); pa.append(destination_port_id)
-    ws = " AND ".join(wh)
-    return db_q(f"""SELECT vr.*, tt.name as truck_type_name, po.name as origin_port_name, pd.name as destination_port_name
-        FROM vendor_rates vr LEFT JOIN truck_types tt ON vr.truck_type_id=tt.id
-        LEFT JOIN ports po ON vr.origin_port_id=po.id LEFT JOIN ports pd ON vr.destination_port_id=pd.id
-        WHERE {ws} ORDER BY vr.vendor_name, vr.effective_date DESC""", tuple(pa))
+            v = next((x for x in _store["vendors"] if x["id"] == r.get("vendor_id")), None)
+            if v: r["vendor_name"] = v["name"]
+    else:
+        rates = db_q("""SELECT vr.*, tt.name as truck_type_name, po.name as origin_port_name, pd.name as destination_port_name,
+            COALESCE(v.name, vr.vendor_name) AS vendor_name
+            FROM vendor_rates vr LEFT JOIN truck_types tt ON vr.truck_type_id=tt.id
+            LEFT JOIN ports po ON vr.origin_port_id=po.id LEFT JOIN ports pd ON vr.destination_port_id=pd.id
+            LEFT JOIN vendors v ON v.id=vr.vendor_id
+            WHERE vr.is_active=1 ORDER BY vr.vendor_name, vr.effective_date DESC""")
+        rates = [row2d(r) for r in rates]
+    for r in rates:
+        r["origin_city"] = card_origin_city(r)
+        r["destination_city"] = card_dest_city(r)
+        r["additional_drop_rate"] = r.get("default_rate")
+    today = datetime.now(_GMT8).strftime("%Y-%m-%d")
+    oc = {city_norm(c) for c in str(origin_city or "").split("|") if city_norm(c)}
+    dc = {city_norm(c) for c in str(destination_city or "").split("|") if city_norm(c)}
+    tts, vids = _id_list(truck_type_id), _id_list(vendor_id)
+    out = []
+    for r in rates:
+        if vendor_name and vendor_name.lower() not in (r.get("vendor_name") or "").lower(): continue
+        if oc and city_norm(r["origin_city"]) not in oc: continue
+        if dc and city_norm(r["destination_city"]) not in dc: continue
+        if tts and r.get("truck_type_id") not in tts: continue
+        if vids and r.get("vendor_id") not in vids: continue
+        if origin_port_id and city_norm(r["origin_city"]) != city_norm(port_city(origin_port_id)): continue
+        if destination_port_id and city_norm(r["destination_city"]) != city_norm(port_city(destination_port_id)): continue
+        if current_only and r.get("expiry_date") and str(r["expiry_date"])[:10] < today: continue
+        out.append(r)
+    return out
+
+def rate_city_list():
+    """Every city of the Master Library ports (a port with no city counts as its own name)."""
+    seen = {}
+    for c in _port_city_map(force=True).values():
+        if c and city_norm(c) not in seen:
+            seen[city_norm(c)] = c
+    return sorted(seen.values(), key=lambda v: v.lower())
+
+def _resolve_city(name, cities=None):
+    """A typed / picked city -> the Master Library spelling (None when unknown)."""
+    n = city_norm(name)
+    if not n:
+        return None
+    for c in (cities if cities is not None else rate_city_list()):
+        if city_norm(c) == n:
+            return c
+    return None
+
+@app.get("/api/rate-cities")
+def rate_cities(request: Request):
+    get_user(request)
+    return rate_city_list()
 
 def _clean_pct(body, key):
     if key not in body:
@@ -9590,97 +9770,171 @@ def _clean_pct(body, key):
         raise HTTPException(400, f"{key} must be between 0 and 100")
     body[key] = round(f, 2)
 
-def _check_rate_drops(main_dest, drops):
-    """Additional Destination Drops must differ from the Main Destination and from each other."""
-    if isinstance(drops, str):
-        try: drops = json.loads(drops)
-        except Exception: drops = []
-    seen = set()
-    for d in drops or []:
-        pid = d.get("port_id") if isinstance(d, dict) else None
-        if pid in (None, ""):
+
+def _city_port(city):
+    """A Master Library port of a city (kept on the card for older reports)."""
+    n = city_norm(city)
+    for pid, c in _port_city_map().items():
+        if city_norm(c) == n:
+            return pid
+    return None
+
+def _ranges_overlap(a_start, a_end, b_start, b_end):
+    a_s, b_s = str(a_start or "0000-00-00")[:10], str(b_start or "0000-00-00")[:10]
+    a_e, b_e = str(a_end or "9999-12-31")[:10], str(b_end or "9999-12-31")[:10]
+    return a_s <= b_e and b_s <= a_e
+
+def _valid_date(v, label, required=False):
+    s = str(v or "").strip()[:10]
+    if not s:
+        if required:
+            raise HTTPException(400, f"{label} is required")
+        return None
+    try:
+        datetime.strptime(s, "%Y-%m-%d")
+    except ValueError:
+        raise HTTPException(400, f"{label} must be a date (YYYY-MM-DD)")
+    return s
+
+def _money(v, label, required=False):
+    if v is None or str(v).strip() == "":
+        if required:
+            raise HTTPException(400, f"{label} is required")
+        return 0.0
+    try:
+        f = float(str(v).replace(",", "").replace("₱", "").strip())
+    except (TypeError, ValueError):
+        raise HTTPException(400, f"{label} must be a number")
+    if f < 0:
+        raise HTTPException(400, f"{label} cannot be negative")
+    return round(f, 2)
+
+def _rate_clean(body, cur=None):
+    """Checks a rate card (new, or cur with the changes in body) and returns the stored fields:
+    vendor, truck type, origin city, destination city, Rate/Trip, Additional drop rate,
+    Foul Trip %, Valid start date (required) and Valid end date (optional)."""
+    cur = cur or {}
+    g = lambda k, *alt: body[k] if k in body else next((body[a] for a in alt if a in body), cur.get(k))
+    try:
+        vendor_id = int(g("vendor_id")) if g("vendor_id") not in (None, "") else None
+        tt_id = int(g("truck_type_id")) if g("truck_type_id") not in (None, "") else None
+    except (TypeError, ValueError):
+        raise HTTPException(400, "Invalid vendor or truck type")
+    if not vendor_id: raise HTTPException(400, "Vendor is required")
+    if not tt_id: raise HTTPException(400, "Truck Type is required")
+    if LOCAL_MODE:
+        v = next((x for x in _store["vendors"] if x["id"] == vendor_id), None)
+        t = next((x for x in _store["truck_types"] if x["id"] == tt_id), None)
+    else:
+        v = db_1("SELECT id, name FROM vendors WHERE id=%s", (vendor_id,))
+        t = db_1("SELECT id FROM truck_types WHERE id=%s", (tt_id,))
+    if not v: raise HTTPException(400, "Unknown vendor")
+    if not t: raise HTTPException(400, "Unknown truck type")
+    cities = rate_city_list()
+    oc_in = body.get("origin_city") if "origin_city" in body else (port_city(body["origin_port_id"]) if body.get("origin_port_id") else card_origin_city(cur))
+    dc_in = body.get("destination_city") if "destination_city" in body else (port_city(body["destination_port_id"]) if body.get("destination_port_id") else card_dest_city(cur))
+    oc, dc = _resolve_city(oc_in, cities), _resolve_city(dc_in, cities)
+    if not oc: raise HTTPException(400, "Origin City is required and must be a city of the Master Library ports" if not str(oc_in or "").strip() else f"Unknown Origin City: {oc_in}")
+    if not dc: raise HTTPException(400, "Destination City is required and must be a city of the Master Library ports" if not str(dc_in or "").strip() else f"Unknown Destination City: {dc_in}")
+    rate = _money(g("rate_per_trip"), "Rate/Trip", required=True)
+    if rate <= 0: raise HTTPException(400, "Rate/Trip must be greater than 0")
+    add = _money(g("additional_drop_rate", "default_rate"), "Additional drop rate")
+    foul = g("foul_trip_pct")
+    tmp = {"foul_trip_pct": foul}
+    _clean_pct(tmp, "foul_trip_pct")
+    start = _valid_date(g("effective_date", "valid_start"), "Valid start date", required=True)
+    end = _valid_date(g("expiry_date", "valid_end"), "Valid end date")
+    if end and end < start: raise HTTPException(400, "Valid end date cannot be before the Valid start date")
+    return {"vendor_id": vendor_id, "vendor_name": v.get("name") or body.get("vendor_name") or cur.get("vendor_name") or "",
+            "truck_type_id": tt_id, "origin_city": oc, "destination_city": dc,
+            "origin_port_id": _city_port(oc), "destination_port_id": _city_port(dc),
+            "rate_per_trip": rate, "default_rate": add, "foul_trip_pct": tmp["foul_trip_pct"],
+            "effective_date": start, "expiry_date": end}
+
+def _rate_overlaps(rec, skip_ids=(), others=None):
+    """Another card of the same vendor / truck type / origin city / destination city whose
+    valid dates overlap rec's (only one card may price a trip on any date)."""
+    pool = others if others is not None else _rate_rows()
+    for o in pool:
+        if o.get("id") in skip_ids or (rec.get("id") and o.get("id") == rec.get("id")):
             continue
-        try: pid = int(pid)
-        except (TypeError, ValueError): raise HTTPException(400, "Invalid Additional Destination Drop location")
-        if main_dest not in (None, "") and pid == int(main_dest):
-            raise HTTPException(400, "An Additional Destination Drop location cannot be the same as the Main Destination")
-        if pid in seen:
-            raise HTTPException(400, "The same Additional Destination Drop location is listed twice")
-        seen.add(pid)
+        if (o.get("vendor_id"), o.get("truck_type_id")) != (rec["vendor_id"], rec["truck_type_id"]):
+            continue
+        if city_norm(card_origin_city(o)) != city_norm(rec["origin_city"]) or city_norm(card_dest_city(o)) != city_norm(rec["destination_city"]):
+            continue
+        if _ranges_overlap(o.get("effective_date"), o.get("expiry_date"), rec["effective_date"], rec["expiry_date"]):
+            return o
+    return None
+
+def _overlap_msg(o):
+    return (f"overlaps rate #{o.get('id')} ({o.get('vendor_name') or ''}, valid {str(o.get('effective_date') or '')[:10]}"
+            f" to {str(o.get('expiry_date') or '')[:10] or 'no end date'}) - set that rate's Valid end date first")
+
+RATE_STORE_KEYS = ("vendor_id", "vendor_name", "truck_type_id", "origin_city", "destination_city", "origin_port_id",
+                   "destination_port_id", "rate_per_trip", "default_rate", "foul_trip_pct", "effective_date", "expiry_date")
+
+def _rate_save(rec, rid=None):
+    """Insert (rid None) or update a cleaned rate card; returns its id."""
+    if LOCAL_MODE:
+        if rid:
+            for r in _store["vendor_rates"]:
+                if r["id"] == rid:
+                    r.update({k: rec[k] for k in RATE_STORE_KEYS})
+                    r["destination_drops"] = []
+                    r["updated_at"] = nows()
+                    return rid
+            raise HTTPException(404, "Rate not found")
+        rid = nid("vendor_rates")
+        _store["vendor_rates"].append({"id": rid, **{k: rec[k] for k in RATE_STORE_KEYS}, "destination_drops": [],
+                                       "fuel_surcharge_pct": None, "is_active": True, "created_at": nows(), "updated_at": nows()})
+        return rid
+    if rid:
+        db_x("""UPDATE vendor_rates SET vendor_id=%s, vendor_name=%s, truck_type_id=%s, origin_city=%s, destination_city=%s,
+            origin_port_id=%s, destination_port_id=%s, rate_per_trip=%s, default_rate=%s, foul_trip_pct=%s,
+            effective_date=%s, expiry_date=%s, destination_drops=NULL WHERE id=%s""",
+             tuple(rec[k] for k in RATE_STORE_KEYS) + (rid,))
+        return rid
+    return db_i("""INSERT INTO vendor_rates (vendor_id, vendor_name, truck_type_id, origin_city, destination_city,
+        origin_port_id, destination_port_id, rate_per_trip, default_rate, foul_trip_pct, effective_date, expiry_date)
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""", tuple(rec[k] for k in RATE_STORE_KEYS))
+
+def _rate_get(rid):
+    if LOCAL_MODE:
+        r = next((x for x in _store["vendor_rates"] if x["id"] == rid and x.get("is_active", True)), None)
+        return row2d(r) if r else None
+    return db_1("SELECT * FROM vendor_rates WHERE id=%s AND is_active=1", (rid,))
 
 @app.post("/api/vendor-rates")
 async def create_rate(request: Request):
     require_page_unlock(request, "rates")
     require_admin(request)
     body = await request.json()
-    for f in ("vendor_name", "truck_type_id", "origin_port_id", "destination_port_id", "effective_date"):
-        if not body.get(f): raise HTTPException(400, f"{f} required")
-    _check_rate_drops(body.get("destination_port_id"), body.get("destination_drops"))
-    _clean_pct(body, "foul_trip_pct")
-    _clean_pct(body, "fuel_surcharge_pct")
-    if LOCAL_MODE:
-        rid = nid("vendor_rates")
-        rate = {"id": rid, "vendor_name": body["vendor_name"], "vendor_id": body.get("vendor_id"),
-            "truck_type_id": body["truck_type_id"],
-            "origin_port_id": body["origin_port_id"], "destination_port_id": body["destination_port_id"],
-            "rate_per_trip": body.get("rate_per_trip", 0),
-            "destination_drops": body.get("destination_drops", []),
-            "default_rate": body.get("default_rate", 0),
-            "foul_trip_pct": body.get("foul_trip_pct"),
-            "fuel_surcharge_pct": body.get("fuel_surcharge_pct"),
-            "effective_date": body["effective_date"],
-            "expiry_date": body.get("expiry_date"), "is_active": True, "created_at": nows(), "updated_at": nows()}
-        _store["vendor_rates"].append(rate)
-        backfill_rate_estimated_costs(body.get("vendor_id"), body["truck_type_id"], body["origin_port_id"])
-        return row2d(rate)
-    rid = db_i("""INSERT INTO vendor_rates (vendor_name,vendor_id,truck_type_id,origin_port_id,destination_port_id,
-        rate_per_trip,default_rate,destination_drops,foul_trip_pct,fuel_surcharge_pct,effective_date,expiry_date)
-        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
-        (body["vendor_name"], body.get("vendor_id"), body["truck_type_id"], body["origin_port_id"], body["destination_port_id"],
-         body.get("rate_per_trip", 0), body.get("default_rate", 0),
-         json.dumps(body.get("destination_drops", [])) if body.get("destination_drops") else None,
-         body.get("foul_trip_pct"), body.get("fuel_surcharge_pct"),
-         body["effective_date"], body.get("expiry_date")))
-    backfill_rate_estimated_costs(body.get("vendor_id"), body["truck_type_id"], body["origin_port_id"])
-    return db_1("SELECT * FROM vendor_rates WHERE id=%s", (rid,))
+    rec = _rate_clean(body)
+    o = _rate_overlaps(rec)
+    if o:
+        raise HTTPException(400, "This rate " + _overlap_msg(o))
+    rid = _rate_save(rec)
+    backfill_rate_estimated_costs(rec["vendor_id"], rec["truck_type_id"], rec["origin_city"])
+    return _rate_get(rid)
 
 @app.put("/api/vendor-rates/{rid}")
 async def update_rate(rid: int, request: Request):
     require_page_unlock(request, "rates")
     require_admin(request)
     body = await request.json()
-    if "destination_drops" in body or "destination_port_id" in body:
-        cur = (next((r for r in _store["vendor_rates"] if r["id"] == rid), None) if LOCAL_MODE
-               else db_1("SELECT destination_port_id, destination_drops FROM vendor_rates WHERE id=%s", (rid,)))
-        if not cur: raise HTTPException(404, "Not found")
-        _check_rate_drops(body.get("destination_port_id", cur.get("destination_port_id")),
-                          body.get("destination_drops", cur.get("destination_drops")))
-    _clean_pct(body, "foul_trip_pct")
-    _clean_pct(body, "fuel_surcharge_pct")
-    if LOCAL_MODE:
-        for r in _store["vendor_rates"]:
-            if r["id"] == rid:
-                for k in ("vendor_name", "vendor_id", "truck_type_id", "origin_port_id", "destination_port_id", "rate_per_trip", "destination_drops", "default_rate", "foul_trip_pct", "fuel_surcharge_pct", "effective_date", "expiry_date", "is_active"):
-                    if k in body: r[k] = body[k]
-                r["updated_at"] = nows()
-                backfill_rate_estimated_costs(r.get("vendor_id"), r.get("truck_type_id"), r.get("origin_port_id"))
-                return row2d(r)
+    cur = _rate_get(rid)
+    if not cur:
         raise HTTPException(404, "Not found")
-    sets, params = [], []
-    for k in ("vendor_name", "vendor_id", "truck_type_id", "origin_port_id", "destination_port_id", "rate_per_trip", "destination_drops", "default_rate", "foul_trip_pct", "fuel_surcharge_pct", "effective_date", "expiry_date", "is_active"):
-        if k in body:
-            val = body[k]
-            if k == "destination_drops" and isinstance(val, list):
-                val = json.dumps(val)
-            sets.append(f"{k}=%s")
-            params.append(val)
-    if not sets: raise HTTPException(400, "Nothing to update")
-    params.append(rid)
-    db_x(f"UPDATE vendor_rates SET {','.join(sets)} WHERE id=%s", tuple(params))
-    updated_rate = db_1("SELECT * FROM vendor_rates WHERE id=%s", (rid,))
-    if updated_rate:
-        backfill_rate_estimated_costs(updated_rate.get("vendor_id"), updated_rate.get("truck_type_id"), updated_rate.get("origin_port_id"))
-    return updated_rate
+    rec = _rate_clean(body, cur)
+    o = _rate_overlaps(rec, skip_ids=(rid,))
+    if o:
+        raise HTTPException(400, "This rate " + _overlap_msg(o))
+    _rate_save(rec, rid)
+    backfill_rate_estimated_costs(rec["vendor_id"], rec["truck_type_id"], rec["origin_city"])
+    if (cur.get("vendor_id"), cur.get("truck_type_id"), city_norm(card_origin_city(cur))) != \
+            (rec["vendor_id"], rec["truck_type_id"], city_norm(rec["origin_city"])):
+        backfill_rate_estimated_costs(cur.get("vendor_id"), cur.get("truck_type_id"), card_origin_city(cur))
+    return _rate_get(rid)
 
 @app.delete("/api/vendor-rates/{rid}")
 def delete_rate(rid: int, request: Request):
@@ -9690,20 +9944,822 @@ def delete_rate(rid: int, request: Request):
         deleted_rate = next((r for r in _store["vendor_rates"] if r["id"] == rid), None)
         _store["vendor_rates"] = [r for r in _store["vendor_rates"] if r["id"] != rid]
         if deleted_rate:
-            for tr in _store["truck_requests"]:
-                if tr.get("status_id") in (2, 3) and tr.get("assigned_truck_id"):
-                    truck = next((t for t in _store["trucks"] if t["id"] == tr["assigned_truck_id"]), None)
-                    if truck and truck.get("vendor_id") == deleted_rate.get("vendor_id") and truck.get("truck_type_id") == deleted_rate.get("truck_type_id") and tr.get("origin_port_id") == deleted_rate.get("origin_port_id"):
-                        tr["estimated_cost"] = 0
-                        tr["actual_cost"] = 0
+            _zero_open_costs(deleted_rate)
         return {"ok": True}
-    deleted_rate = db_1("SELECT vendor_id, truck_type_id, origin_port_id FROM vendor_rates WHERE id=%s", (rid,))
+    deleted_rate = _rate_get(rid)
     db_x("UPDATE vendor_rates SET is_active=0 WHERE id=%s", (rid,))
     if deleted_rate:
-        db_x("""UPDATE truck_requests SET estimated_cost=0, actual_cost=0 WHERE status_id IN (2,3) AND assigned_truck_id IN (
-            SELECT id FROM trucks WHERE vendor_id=%s AND truck_type_id=%s) AND origin_port_id=%s""",
-            (deleted_rate["vendor_id"], deleted_rate["truck_type_id"], deleted_rate["origin_port_id"]))
+        _zero_open_costs(deleted_rate)
     return {"ok": True}
+
+def convert_rate_cards_to_cities():
+    """Rate cards moved from ports to cities (V56). Runs at start-up, idempotent:
+      - a card with no city takes its ports' cities (a port with no city: its own name);
+      - two current cards of the same vendor / truck type / origin city / destination city
+        (e.g. two ports of one city): the most recently updated stays current; the others end
+        yesterday (become historical), or are removed when they had not started yet.
+    Returns (cities filled, duplicates retired)."""
+    filled = 0
+    if LOCAL_MODE:
+        for r in _store["vendor_rates"]:
+            if not r.get("origin_city") or not r.get("destination_city"):
+                r["origin_city"] = r.get("origin_city") or port_city(r.get("origin_port_id"))
+                r["destination_city"] = r.get("destination_city") or port_city(r.get("destination_port_id"))
+                filled += 1
+    else:
+        try:
+            for r in db_q("""SELECT id, origin_port_id, destination_port_id FROM vendor_rates
+                    WHERE origin_city IS NULL OR origin_city='' OR destination_city IS NULL OR destination_city=''"""):
+                db_x("UPDATE vendor_rates SET origin_city=%s, destination_city=%s WHERE id=%s",
+                     (port_city(r.get("origin_port_id")) or None, port_city(r.get("destination_port_id")) or None, r["id"]))
+                filled += 1
+        except Exception:
+            return 0, 0   # V56 not applied yet
+    today = datetime.now(_GMT8).date()
+    yday = (today - timedelta(days=1)).strftime("%Y-%m-%d")
+    groups = {}
+    for r in _rate_rows(current_only=1):
+        k = (r.get("vendor_id"), r.get("truck_type_id"), city_norm(r["origin_city"]), city_norm(r["destination_city"]))
+        groups.setdefault(k, []).append(r)
+    retired = 0
+    for k, rs in groups.items():
+        if len(rs) < 2:
+            continue
+        keep = max(rs, key=lambda r: (str(r.get("updated_at") or r.get("created_at") or ""), r.get("id") or 0))
+        for r in rs:
+            if r is keep or not _ranges_overlap(r.get("effective_date"), r.get("expiry_date"),
+                                                keep.get("effective_date"), keep.get("expiry_date")):
+                continue
+            retired += 1
+            started = str(r.get("effective_date") or "")[:10] <= yday
+            if LOCAL_MODE:
+                for x in _store["vendor_rates"]:
+                    if x["id"] == r["id"]:
+                        if started: x["expiry_date"] = yday
+                        else: x["is_active"] = False
+            elif started:
+                db_x("UPDATE vendor_rates SET expiry_date=%s WHERE id=%s", (yday, r["id"]))
+            else:
+                db_x("UPDATE vendor_rates SET is_active=0 WHERE id=%s", (r["id"],))
+    return filled, retired
+
+@app.on_event("startup")
+def _startup_rate_cities():
+    try:
+        f, d = convert_rate_cards_to_cities()
+        if f or d:
+            print(f"[startup] rate cards: {f} given their cities, {d} duplicate(s) of a city route made historical")
+    except Exception as e:
+        print(f"[startup] rate card city conversion skipped: {e}")
+
+def _zero_open_costs(card):
+    """A rate card was deleted: open trips it priced lose their estimate (another card, if
+    any, prices them again)."""
+    oc = city_norm(card_origin_city(card))
+    if LOCAL_MODE:
+        for tr in _store["truck_requests"]:
+            if tr.get("status_id") in (2, 3) and city_norm(port_city(tr.get("origin_port_id"))) == oc:
+                truck = next((t for t in _store["trucks"] if t["id"] == tr.get("assigned_truck_id")), None) if tr.get("assigned_truck_id") else None
+                if (tr.get("vendor_id") or (truck or {}).get("vendor_id")) == card.get("vendor_id") and \
+                        (tr.get("truck_type_id") or (truck or {}).get("truck_type_id")) == card.get("truck_type_id"):
+                    tr["estimated_cost"] = 0
+                    tr["actual_cost"] = 0
+    else:
+        rows = db_q("""SELECT tr.id, tr.origin_port_id FROM truck_requests tr LEFT JOIN trucks tk ON tk.id=tr.assigned_truck_id
+            WHERE tr.status_id IN (2,3) AND COALESCE(tr.vendor_id, tk.vendor_id)=%s AND COALESCE(tr.truck_type_id, tk.truck_type_id)=%s""",
+            (card.get("vendor_id"), card.get("truck_type_id")))
+        ids = [r["id"] for r in rows if city_norm(port_city(r.get("origin_port_id"))) == oc]
+        if ids:
+            db_x("UPDATE truck_requests SET estimated_cost=0, actual_cost=0 WHERE id IN %s", (ids,))
+    backfill_rate_estimated_costs(card.get("vendor_id"), card.get("truck_type_id"), card_origin_city(card))
+
+# --- Excel templates with drop-down lists (Rate Cards, Fuel Surcharge & VAT) ---------------
+
+def _xlsx_table(title, cols, required, rows, lists=None, tips=None, widths=None, number_cols=(), date_cols=(), example=None):
+    """An .xlsx with one data sheet: cols = [(key, header)], rows = [dict], lists = {key:
+    [values]} (drop-down from a hidden Lists sheet), plus a 'How to fill in' sheet."""
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill, Alignment
+    from openpyxl.worksheet.datavalidation import DataValidation
+    from openpyxl.workbook.defined_name import DefinedName
+    from openpyxl.utils import get_column_letter
+    wb = Workbook()
+    ws = wb.active
+    ws.title = title
+    head_fill, req_fill = PatternFill("solid", fgColor="1E40AF"), PatternFill("solid", fgColor="B91C1C")
+    for c, (key, label) in enumerate(cols, start=1):
+        cell = ws.cell(row=1, column=c, value=label)
+        cell.font = Font(bold=True, color="FFFFFF")
+        cell.fill = req_fill if key in required else head_fill
+        cell.alignment = Alignment(vertical="center", wrap_text=True)
+        ws.column_dimensions[get_column_letter(c)].width = (widths or {}).get(key, 18)
+    ws.row_dimensions[1].height = 32
+    ws.freeze_panes = "A2"
+    for r, row in enumerate(rows, start=2):
+        for c, (key, _l) in enumerate(cols, start=1):
+            v = row.get(key)
+            ws.cell(row=r, column=c, value=(None if v in (None, "") else v))
+    last = max(BULK_XLSX_ROWS, len(rows) + 500) + 1
+    col_of = {k: get_column_letter(i) for i, (k, _l) in enumerate(cols, start=1)}
+    if lists:
+        ls = wb.create_sheet("Lists")
+        for i, (key, vals) in enumerate(lists.items(), start=1):
+            label = dict(cols).get(key, key)
+            ls.cell(row=1, column=i, value=label).font = Font(bold=True)
+            for r, v in enumerate(vals, start=2):
+                ls.cell(row=r, column=i, value=v)
+            if not vals:
+                continue
+            col = get_column_letter(i)
+            nm = "L_" + re.sub(r"[^A-Za-z0-9]", "", key)
+            wb.defined_names[nm] = DefinedName(nm, attr_text=f"Lists!${col}$2:${col}${len(vals) + 1}")
+            dv = DataValidation(type="list", formula1="=" + nm, allow_blank=True, showDropDown=False)
+            dv.error, dv.errorTitle, dv.showErrorMessage = f"Pick a {label} from the list.", label, True
+            dv.prompt, dv.promptTitle, dv.showInputMessage = "Choose from the list", label, True
+            ws.add_data_validation(dv)
+            dv.add(f"{col_of[key]}2:{col_of[key]}{last}")
+        ls.sheet_state = "hidden"
+    for key in number_cols:
+        d = DataValidation(type="decimal", operator="greaterThanOrEqual", formula1="0", allow_blank=True)
+        d.error, d.errorTitle, d.showErrorMessage = f"{dict(cols)[key]} must be a number (0 or more).", dict(cols)[key], True
+        ws.add_data_validation(d)
+        d.add(f"{col_of[key]}2:{col_of[key]}{last}")
+    for key in date_cols:
+        for r in range(2, last + 1):
+            ws[f"{col_of[key]}{r}"].number_format = "yyyy-mm-dd"
+    if tips:
+        hs = wb.create_sheet("How to fill in")
+        for r, t in enumerate(tips, start=1):
+            hs.cell(row=r, column=1, value=t).font = Font(bold=(r == 1), size=13 if r == 1 else 11)
+        hs.column_dimensions["A"].width = 140
+    wb.active = 0
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+def _xlsx_rows(content, cols, sheet_names):
+    """Rows of an uploaded template: [(row number, {key: text})] by header label."""
+    try:
+        from openpyxl import load_workbook
+        wb = load_workbook(io.BytesIO(content), read_only=True, data_only=True)
+    except Exception:
+        raise HTTPException(400, "Cannot read this file - upload the Excel template (.xlsx) downloaded from this page")
+    want = {_norm_hdr(lbl): key for key, lbl in cols}
+    want.update({_norm_hdr(key): key for key, _l in cols})
+    try:
+        sheets = list(wb.worksheets)
+        for ws in sheets:
+            _xl_full_sheet(ws)
+        order = [w for w in sheets if str(w.title).strip().lower() in sheet_names] + \
+                [w for w in sheets if str(w.title).strip().lower() not in sheet_names | {"lists", "how to fill in"}]
+        for ws in order:
+            raw = []
+            for r in ws.iter_rows(values_only=True):
+                raw.append([_bulk_cell_txt(v) for v in (r or ())])
+                if len(raw) > 20001:
+                    raise HTTPException(400, "Too many rows in the file (max 20,000)")
+            if not raw:
+                continue
+            colmap = {}
+            for i, h in enumerate(raw[0]):
+                k = want.get(_norm_hdr(h))
+                if k and k not in colmap:
+                    colmap[k] = i
+            if len(colmap) < 2:
+                continue
+            out = []
+            for ln, r in enumerate(raw[1:], start=2):
+                if not any(str(c).strip() for c in r):
+                    continue
+                out.append((ln, {k: (str(r[i]).strip() if i < len(r) and r[i] is not None else "") for k, i in colmap.items()}))
+            return colmap, out
+    finally:
+        try:
+            wb.close()
+        except Exception:
+            pass
+    raise HTTPException(400, "Could not find the template columns - download the template from this page and fill it in")
+
+def _xlsx_response(data, filename):
+    return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
+async def _upload_bytes(file):
+    content = await file.read()
+    if not content:
+        raise HTTPException(400, "The uploaded file is empty")
+    if len(content) > 10 * 1024 * 1024:
+        raise HTTPException(400, "The file is too large (max 10MB)")
+    return content
+
+# --- Rate card template / bulk upload ----------------------------------------------------
+
+RATE_TPL_COLS = [("id", "Rate ID"), ("vendor", "Vendor"), ("truck_type", "Truck Type"), ("origin_city", "Origin City"),
+                 ("destination_city", "Destination City"), ("rate_per_trip", "Rate/Trip (PHP)"),
+                 ("additional_drop_rate", "Additional drop rate (PHP)"), ("foul_trip_pct", "Foul Trip %"),
+                 ("valid_start", "Valid start date"), ("valid_end", "Valid end date")]
+RATE_TPL_REQUIRED = {"vendor", "truck_type", "origin_city", "destination_city", "rate_per_trip", "valid_start"}
+RATE_GROUPS = {"vendor": "vendor_name", "truck_type": "truck_type_name", "origin_city": "origin_city"}
+
+def _rate_lists():
+    if LOCAL_MODE:
+        vs = [v["name"] for v in _store["vendors"] if v.get("is_active", True)]
+        ts = [t["name"] for t in _store["truck_types"]]
+    else:
+        vs = [v["name"] for v in db_q("SELECT name FROM vendors WHERE is_active=1 ORDER BY name")]
+        ts = [t["name"] for t in db_q("SELECT name FROM truck_types ORDER BY name")]
+    cities = rate_city_list()
+    return {"vendor": sorted(set(vs), key=str.lower), "truck_type": sorted(set(ts), key=str.lower),
+            "origin_city": cities, "destination_city": cities}
+
+def _sorted_for_group(rows, group_by):
+    gk = RATE_GROUPS.get(group_by or "vendor", "vendor_name")
+    return sorted(rows, key=lambda r: (str(r.get(gk) or "").lower(), str(r.get("vendor_name") or "").lower(),
+                                       str(r.get("truck_type_name") or "").lower(), city_norm(r.get("origin_city")),
+                                       city_norm(r.get("destination_city")), str(r.get("effective_date") or "")))
+
+@app.get("/api/vendor-rates/template")
+def rate_template(request: Request, group_by: str = "vendor", vendor_name: Optional[str] = None,
+                  origin_city: Optional[str] = None, destination_city: Optional[str] = None,
+                  truck_type_id: Optional[str] = None):
+    """Every CURRENT rate card (Valid end date not passed; with the page's filters), sorted by
+    the chosen group view, in an Excel template with drop-down lists - edit rows, add rows
+    (blank Rate ID) and upload it back."""
+    require_page_unlock(request, "rates")
+    require_admin(request)
+    rows = _sorted_for_group(_rate_rows(vendor_name, origin_city, destination_city, truck_type_id, None, 1), group_by)
+    data = [{"id": r["id"], "vendor": r.get("vendor_name"), "truck_type": r.get("truck_type_name"),
+             "origin_city": r.get("origin_city"), "destination_city": r.get("destination_city"),
+             "rate_per_trip": float(r.get("rate_per_trip") or 0), "additional_drop_rate": float(r.get("default_rate") or 0),
+             "foul_trip_pct": (float(r["foul_trip_pct"]) if r.get("foul_trip_pct") not in (None, "") else None),
+             "valid_start": str(r.get("effective_date") or "")[:10], "valid_end": str(r.get("expiry_date") or "")[:10] or None}
+            for r in rows]
+    tips = ["How to fill in the Rate Card template", "",
+            "1. Each row is one rate card. Rows with a Rate ID are existing cards - change any value to edit that card.",
+            "2. To add a card, fill a new row and leave Rate ID blank.",
+            "3. Vendor, Truck Type, Origin City and Destination City have drop-down lists (Master Library). Red headers are required.",
+            "4. Rate/Trip is charged once per trip; Additional drop rate is added for every further destination port of the trip "
+            "(the trip's drop 1 decides the card).",
+            "5. Valid start date / Valid end date (YYYY-MM-DD) are matched against the trip's Arrived pickup date. Leave the end date "
+            "blank for no end. Cards of the same vendor, truck type, origin city and destination city cannot overlap in dates: to change "
+            "a rate from a date, set the current card's Valid end date and add a new row starting the next day.",
+            "6. Upload the file on Rate Card Management > Bulk Upload. Every row is checked first; nothing is saved if a row has an error.",
+            "", f"Only current rates are listed (historical rates are not). Grouped by: {group_by.replace('_', ' ')}."]
+    out = _xlsx_table("Rates", RATE_TPL_COLS, RATE_TPL_REQUIRED, data, lists=_rate_lists(), tips=tips,
+                      widths={"vendor": 24, "truck_type": 14, "origin_city": 22, "destination_city": 22, "id": 9,
+                              "additional_drop_rate": 20, "rate_per_trip": 16},
+                      number_cols=("rate_per_trip", "additional_drop_rate", "foul_trip_pct"),
+                      date_cols=("valid_start", "valid_end"))
+    return _xlsx_response(out, f"rate_cards_{group_by}_{datetime.now(_GMT8).strftime('%Y%m%d')}.xlsx")
+
+def _name_to_id(name, rows):
+    n = str(name or "").strip().lower()
+    return next((r["id"] for r in rows if str(r.get("name") or "").strip().lower() == n), None)
+
+@app.post("/api/vendor-rates/bulk")
+async def rate_bulk(request: Request, file: UploadFile = File(...), apply: int = 0):
+    """Check (apply=0) or save (apply=1) an uploaded Rate Card template: rows with a Rate ID
+    edit that card, rows without add a card. Nothing is saved while any row has an error."""
+    require_page_unlock(request, "rates")
+    require_admin(request)
+    content = await _upload_bytes(file)
+    colmap, rows = _xlsx_rows(content, RATE_TPL_COLS, {"rates"})
+    missing = [lbl for k, lbl in RATE_TPL_COLS if k in RATE_TPL_REQUIRED and k not in colmap]
+    if missing:
+        raise HTTPException(400, "Missing column(s): " + ", ".join(missing))
+    if not rows:
+        raise HTTPException(400, "The file has no rate rows")
+    vendors_ = _store["vendors"] if LOCAL_MODE else db_q("SELECT id, name FROM vendors")
+    tts_ = _store["truck_types"] if LOCAL_MODE else db_q("SELECT id, name FROM truck_types")
+    existing = {r["id"]: r for r in _rate_rows()}
+    results, recs, seen_ids = [], [], set()
+    for ln, d in rows:
+        try:
+            rid = None
+            if str(d.get("id") or "").strip():
+                try:
+                    rid = int(float(d["id"]))
+                except ValueError:
+                    raise HTTPException(400, f"Rate ID '{d['id']}' is not a number")
+                if rid not in existing:
+                    raise HTTPException(400, f"Rate ID {rid} is not a current rate card (deleted?) - clear the Rate ID to add it as a new card")
+                if rid in seen_ids:
+                    raise HTTPException(400, f"Rate ID {rid} is listed twice")
+                seen_ids.add(rid)
+            vid = _name_to_id(d.get("vendor"), vendors_)
+            if str(d.get("vendor") or "").strip() and not vid:
+                raise HTTPException(400, f"Unknown vendor: {d.get('vendor')}")
+            tid = _name_to_id(d.get("truck_type"), tts_)
+            if str(d.get("truck_type") or "").strip() and not tid:
+                raise HTTPException(400, f"Unknown truck type: {d.get('truck_type')}")
+            body = {"vendor_id": vid, "truck_type_id": tid, "origin_city": d.get("origin_city"),
+                    "destination_city": d.get("destination_city"), "rate_per_trip": d.get("rate_per_trip"),
+                    "additional_drop_rate": d.get("additional_drop_rate") or "0",
+                    "foul_trip_pct": d.get("foul_trip_pct"), "effective_date": d.get("valid_start"),
+                    "expiry_date": d.get("valid_end")}
+            rec = _rate_clean(body, existing.get(rid) if rid else None)
+            rec["id"] = rid
+            if rid:
+                cur = existing[rid]
+                same = (cur.get("vendor_id") == rec["vendor_id"] and cur.get("truck_type_id") == rec["truck_type_id"]
+                        and city_norm(cur.get("origin_city")) == city_norm(rec["origin_city"])
+                        and city_norm(cur.get("destination_city")) == city_norm(rec["destination_city"])
+                        and abs(float(cur.get("rate_per_trip") or 0) - rec["rate_per_trip"]) < 0.005
+                        and abs(float(cur.get("default_rate") or 0) - rec["default_rate"]) < 0.005
+                        and (cur.get("foul_trip_pct") in (None, "") and rec["foul_trip_pct"] is None
+                             or (cur.get("foul_trip_pct") not in (None, "") and rec["foul_trip_pct"] is not None
+                                 and abs(float(cur["foul_trip_pct"]) - rec["foul_trip_pct"]) < 0.005))
+                        and str(cur.get("effective_date") or "")[:10] == rec["effective_date"]
+                        and (str(cur.get("expiry_date") or "")[:10] or None) == rec["expiry_date"])
+                action = "unchanged" if same else "update"
+            else:
+                action = "create"
+            recs.append((ln, rec, action))
+            results.append({"row": ln, "action": action, "rate_id": rid,
+                            "summary": f"{rec['vendor_name']} · {d.get('truck_type')} · {rec['origin_city']} → {rec['destination_city']} · ₱{rec['rate_per_trip']:,.2f}"})
+        except HTTPException as e:
+            results.append({"row": ln, "action": "error", "error": str(e.detail)})
+    # Valid dates may not overlap - checked on the state after the whole file is applied.
+    final = {k: v for k, v in existing.items()}
+    for ln, rec, action in recs:
+        if rec["id"]:
+            final[rec["id"]] = {**final[rec["id"]], **rec}
+    pool = list(final.values()) + [dict(rec, id=f"row{ln}") for ln, rec, a in recs if not rec["id"]]
+    for ln, rec, action in recs:
+        me = rec["id"] or f"row{ln}"
+        o = _rate_overlaps(dict(rec, id=me), skip_ids=(me,), others=pool)
+        if o:
+            res = next(x for x in results if x["row"] == ln)
+            res["action"] = "error"
+            oid = o.get("id")
+            res["error"] = (f"Valid dates overlap row {str(oid)[3:]} of this file" if str(oid).startswith("row")
+                            else "Valid dates " + _overlap_msg(o))
+    errors = [r for r in results if r["action"] == "error"]
+    summary = {"rows": len(results), "create": sum(1 for r in results if r["action"] == "create"),
+               "update": sum(1 for r in results if r["action"] == "update"),
+               "unchanged": sum(1 for r in results if r["action"] == "unchanged"), "errors": len(errors),
+               "results": sorted(results, key=lambda r: r["row"]), "applied": False}
+    if not apply or errors:
+        return summary
+    touched = set()
+    for ln, rec, action in recs:
+        if action == "unchanged":
+            continue
+        if rec["id"]:
+            cur = existing[rec["id"]]
+            touched.add((cur.get("vendor_id"), cur.get("truck_type_id"), card_origin_city(cur)))
+        _rate_save(rec, rec["id"])
+        touched.add((rec["vendor_id"], rec["truck_type_id"], rec["origin_city"]))
+    for v, t, oc in touched:
+        backfill_rate_estimated_costs(v, t, oc)
+    summary["applied"] = True
+    return summary
+
+# --- Fuel Surcharge % and VAT % (all vendors, all truck types) -----------------------------
+
+def _surcharge_rows():
+    if LOCAL_MODE:
+        rows = [dict(r) for r in _store.setdefault("rate_surcharges", [])]
+    else:
+        try:
+            rows = [row2d(r) for r in db_q("SELECT * FROM rate_surcharges ORDER BY valid_start DESC, id DESC")]
+        except Exception:   # V56 not applied yet
+            rows = []
+    for r in rows:
+        r["valid_start"] = str(r.get("valid_start") or "")[:10]
+        r["valid_end"] = str(r.get("valid_end") or "")[:10] or None
+    return sorted(rows, key=lambda r: (r["valid_start"], r.get("id") or 0), reverse=True)
+
+_SURCHARGE_CACHE = {"at": 0.0, "rows": []}
+
+def surcharge_for(ref_date):
+    """(fuel surcharge %, VAT %) valid on a date (the trip's Arrived pickup date); 0 / 0 when
+    none is set for that date."""
+    now = time.time()
+    if now - _SURCHARGE_CACHE["at"] > 5:
+        _SURCHARGE_CACHE["rows"], _SURCHARGE_CACHE["at"] = _surcharge_rows(), now
+    d = str(ref_date or "")[:10]
+    for r in _SURCHARGE_CACHE["rows"]:
+        if d and r["valid_start"] <= d and (not r["valid_end"] or d <= r["valid_end"]):
+            return float(r.get("fuel_surcharge_pct") or 0), float(r.get("vat_pct") or 0)
+    return 0.0, 0.0
+
+def _pct_val(v, label):
+    if v is None or str(v).strip() == "":
+        raise HTTPException(400, f"{label} is required (0 when none)")
+    try:
+        f = float(str(v).replace("%", "").strip())
+    except ValueError:
+        raise HTTPException(400, f"{label} must be a number")
+    if f < 0 or f > 100:
+        raise HTTPException(400, f"{label} must be between 0 and 100")
+    return round(f, 2)
+
+def _surcharge_clean(body):
+    start = _valid_date(body.get("valid_start"), "Valid start date", required=True)
+    end = _valid_date(body.get("valid_end"), "Valid end date")
+    if end and end < start:
+        raise HTTPException(400, "Valid end date cannot be before the Valid start date")
+    return {"fuel_surcharge_pct": _pct_val(body.get("fuel_surcharge_pct"), "Fuel Surcharge %"),
+            "vat_pct": _pct_val(body.get("vat_pct"), "VAT %"), "valid_start": start, "valid_end": end}
+
+def _surcharge_overlap(rec, pool, me=None):
+    for o in pool:
+        if me is not None and o.get("id") == me:
+            continue
+        if _ranges_overlap(o.get("valid_start"), o.get("valid_end"), rec["valid_start"], rec["valid_end"]):
+            return o
+    return None
+
+def _surcharge_save(rec, sid=None, who=""):
+    _SURCHARGE_CACHE["at"] = 0
+    if LOCAL_MODE:
+        lst = _store.setdefault("rate_surcharges", [])
+        if sid:
+            for r in lst:
+                if r["id"] == sid:
+                    r.update(rec, updated_by=who, updated_at=nows())
+                    return sid
+            raise HTTPException(404, "Not found")
+        sid = (max((r["id"] for r in lst), default=0) + 1)
+        lst.append(dict(rec, id=sid, created_by=who, updated_by=who, created_at=nows(), updated_at=nows()))
+        return sid
+    if sid:
+        db_x("""UPDATE rate_surcharges SET fuel_surcharge_pct=%s, vat_pct=%s, valid_start=%s, valid_end=%s,
+            updated_by=%s, updated_at=%s WHERE id=%s""",
+             (rec["fuel_surcharge_pct"], rec["vat_pct"], rec["valid_start"], rec["valid_end"], who, nows(), sid))
+        return sid
+    return db_i("""INSERT INTO rate_surcharges (fuel_surcharge_pct, vat_pct, valid_start, valid_end, created_by, updated_by,
+        created_at, updated_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s)""",
+        (rec["fuel_surcharge_pct"], rec["vat_pct"], rec["valid_start"], rec["valid_end"], who, who, nows(), nows()))
+
+def _surcharge_overlap_msg(o):
+    return (f"overlaps the period {o.get('valid_start')} to {o.get('valid_end') or 'no end date'} (Fuel Surcharge "
+            f"{o.get('fuel_surcharge_pct')}%, VAT {o.get('vat_pct')}%) - set that period's Valid end date first")
+
+@app.get("/api/rate-surcharges")
+def list_surcharges(request: Request):
+    require_page_unlock(request, "rates")
+    get_user(request)
+    today = datetime.now(_GMT8).strftime("%Y-%m-%d")
+    rows = _surcharge_rows()
+    for r in rows:
+        r["current"] = r["valid_start"] <= today and (not r["valid_end"] or today <= r["valid_end"])
+        r["historical"] = bool(r["valid_end"] and r["valid_end"] < today)
+    return rows
+
+@app.post("/api/rate-surcharges")
+async def create_surcharge(request: Request):
+    require_page_unlock(request, "rates")
+    u = require_admin(request)
+    rec = _surcharge_clean(await request.json())
+    o = _surcharge_overlap(rec, _surcharge_rows())
+    if o:
+        raise HTTPException(400, "This period " + _surcharge_overlap_msg(o))
+    return {"ok": True, "id": _surcharge_save(rec, None, (u or {}).get("email", ""))}
+
+@app.put("/api/rate-surcharges/{sid}")
+async def update_surcharge(sid: int, request: Request):
+    require_page_unlock(request, "rates")
+    u = require_admin(request)
+    pool = _surcharge_rows()
+    if not any(r.get("id") == sid for r in pool):
+        raise HTTPException(404, "Not found")
+    rec = _surcharge_clean(await request.json())
+    o = _surcharge_overlap(rec, pool, sid)
+    if o:
+        raise HTTPException(400, "This period " + _surcharge_overlap_msg(o))
+    _surcharge_save(rec, sid, (u or {}).get("email", ""))
+    return {"ok": True, "id": sid}
+
+@app.delete("/api/rate-surcharges/{sid}")
+def delete_surcharge(sid: int, request: Request):
+    require_page_unlock(request, "rates")
+    require_admin(request)
+    _SURCHARGE_CACHE["at"] = 0
+    if LOCAL_MODE:
+        _store["rate_surcharges"] = [r for r in _store.setdefault("rate_surcharges", []) if r["id"] != sid]
+    else:
+        db_x("DELETE FROM rate_surcharges WHERE id=%s", (sid,))
+    return {"ok": True}
+
+SUR_TPL_COLS = [("id", "ID"), ("fuel_surcharge_pct", "Fuel Surcharge %"), ("vat_pct", "VAT %"),
+                ("valid_start", "Valid start date"), ("valid_end", "Valid end date")]
+
+@app.get("/api/rate-surcharges/template")
+def surcharge_template(request: Request):
+    require_page_unlock(request, "rates")
+    require_admin(request)
+    data = [{"id": r["id"], "fuel_surcharge_pct": float(r.get("fuel_surcharge_pct") or 0), "vat_pct": float(r.get("vat_pct") or 0),
+             "valid_start": r["valid_start"], "valid_end": r["valid_end"]} for r in _surcharge_rows()]
+    tips = ["How to fill in the Fuel Surcharge % and VAT % template", "",
+            "1. Each row is a period: Fuel Surcharge % and VAT % for every vendor and every truck type.",
+            "2. Rows with an ID are existing periods - change a value to edit it. Add a period on a new row with a blank ID.",
+            "3. Valid start date / Valid end date (YYYY-MM-DD) are matched against each trip's Arrived pickup date; leave the end date blank for no end.",
+            "4. Periods cannot overlap: to change the rates from a date, set the current period's Valid end date and add a new row.",
+            "5. Fuel Surcharge % is charged on Rate/Trip + Additional drops; VAT % on Rate/Trip + Additional drops + Fuel Surcharge.",
+            "6. Upload on Rate Card Management > Fuel Surcharge & VAT > Bulk Upload. Nothing is saved while any row has an error."]
+    out = _xlsx_table("Fuel Surcharge & VAT", SUR_TPL_COLS, {"fuel_surcharge_pct", "vat_pct", "valid_start"}, data,
+                      tips=tips, widths={"id": 8}, number_cols=("fuel_surcharge_pct", "vat_pct"),
+                      date_cols=("valid_start", "valid_end"))
+    return _xlsx_response(out, f"fuel_surcharge_vat_{datetime.now(_GMT8).strftime('%Y%m%d')}.xlsx")
+
+@app.post("/api/rate-surcharges/bulk")
+async def surcharge_bulk(request: Request, file: UploadFile = File(...), apply: int = 0):
+    require_page_unlock(request, "rates")
+    u = require_admin(request)
+    content = await _upload_bytes(file)
+    colmap, rows = _xlsx_rows(content, SUR_TPL_COLS, {"fuel surcharge & vat"})
+    missing = [lbl for k, lbl in SUR_TPL_COLS if k in ("fuel_surcharge_pct", "vat_pct", "valid_start") and k not in colmap]
+    if missing:
+        raise HTTPException(400, "Missing column(s): " + ", ".join(missing))
+    if not rows:
+        raise HTTPException(400, "The file has no rows")
+    existing = {r["id"]: r for r in _surcharge_rows()}
+    results, recs, seen = [], [], set()
+    for ln, d in rows:
+        try:
+            sid = None
+            if str(d.get("id") or "").strip():
+                try:
+                    sid = int(float(d["id"]))
+                except ValueError:
+                    raise HTTPException(400, f"ID '{d['id']}' is not a number")
+                if sid not in existing:
+                    raise HTTPException(400, f"ID {sid} does not exist (deleted?) - clear the ID to add it as a new period")
+                if sid in seen:
+                    raise HTTPException(400, f"ID {sid} is listed twice")
+                seen.add(sid)
+            rec = _surcharge_clean(d)
+            cur = existing.get(sid) or {}
+            same = sid and all(str(cur.get(k) or "") == str(rec[k] or "") for k in ("valid_start", "valid_end")) and \
+                abs(float(cur.get("fuel_surcharge_pct") or 0) - rec["fuel_surcharge_pct"]) < 0.005 and \
+                abs(float(cur.get("vat_pct") or 0) - rec["vat_pct"]) < 0.005
+            action = "unchanged" if same else ("update" if sid else "create")
+            recs.append((ln, sid, rec, action))
+            results.append({"row": ln, "action": action, "id": sid,
+                            "summary": f"Fuel {rec['fuel_surcharge_pct']}% · VAT {rec['vat_pct']}% · {rec['valid_start']} to {rec['valid_end'] or 'no end'}"})
+        except HTTPException as e:
+            results.append({"row": ln, "action": "error", "error": str(e.detail)})
+    final = dict(existing)
+    for ln, sid, rec, a in recs:
+        if sid:
+            final[sid] = dict(final[sid], **rec)
+    pool = list(final.values()) + [dict(rec, id=f"row{ln}") for ln, sid, rec, a in recs if not sid]
+    for ln, sid, rec, a in recs:
+        me = sid or f"row{ln}"
+        o = _surcharge_overlap(rec, pool, me)
+        if o:
+            res = next(x for x in results if x["row"] == ln)
+            res["action"] = "error"
+            res["error"] = (f"Dates overlap row {str(o['id'])[3:]} of this file" if str(o.get("id")).startswith("row")
+                            else "Dates " + _surcharge_overlap_msg(o))
+    errors = [r for r in results if r["action"] == "error"]
+    summary = {"rows": len(results), "create": sum(1 for r in results if r["action"] == "create"),
+               "update": sum(1 for r in results if r["action"] == "update"),
+               "unchanged": sum(1 for r in results if r["action"] == "unchanged"), "errors": len(errors),
+               "results": sorted(results, key=lambda r: r["row"]), "applied": False}
+    if not apply or errors:
+        return summary
+    for ln, sid, rec, a in recs:
+        if a != "unchanged":
+            _surcharge_save(rec, sid, (u or {}).get("email", ""))
+    summary["applied"] = True
+    return summary
+
+# --- Trip costs: Edit Cost per trip (Rate/Trip and Additional drops of the trip) -----------
+
+def _trip_cost_row(base):
+    if LOCAL_MODE:
+        return dict(_store.setdefault("trip_costs", {}).get(base) or {}) or None
+    try:
+        return db_1("SELECT * FROM trip_costs WHERE trip_base=%s", (base,))
+    except Exception:
+        return None
+
+def _trip_cost_rows(bases):
+    bases = [b for b in bases if b]
+    if not bases:
+        return {}
+    if LOCAL_MODE:
+        tc = _store.setdefault("trip_costs", {})
+        return {b: dict(tc[b]) for b in bases if b in tc}
+    try:
+        return {r["trip_base"]: r for r in db_q("SELECT * FROM trip_costs WHERE trip_base IN %s", (bases,))}
+    except Exception:
+        return {}
+
+@app.put("/api/trips/{base}/cost")
+async def edit_trip_cost(base: str, request: Request):
+    """Edit Cost of a trip: Rate/Trip and Additional drops (PHP) of the trip. A blank value goes
+    back to the rate card. Fuel Surcharge and VAT are worked out on top."""
+    require_page_unlock(request, "cost")
+    u = require_admin(request)
+    body = await request.json()
+    rows = [r for r in (_rows_for_base(base) or []) if r.get("status_id") in (4, 7)]
+    if not rows:
+        raise HTTPException(404, "No Delivered or Foul Trip requests on this trip")
+    vals = {}
+    for k, label in (("rate_per_trip", "Rate/Trip"), ("additional_drop_amount", "Additional drops")):
+        v = body.get(k)
+        vals[k] = None if v is None or str(v).strip() == "" else _money(v, label)
+    who, when = (u or {}).get("email", ""), nows()
+    if LOCAL_MODE:
+        _store.setdefault("trip_costs", {})[base] = {"trip_base": base, "rate_per_trip": vals["rate_per_trip"],
+            "additional_drop_amount": vals["additional_drop_amount"], "updated_by": who, "updated_at": when}
+    else:
+        db_x("""INSERT INTO trip_costs (trip_base, rate_per_trip, additional_drop_amount, updated_by, updated_at)
+            VALUES (%s,%s,%s,%s,%s) ON DUPLICATE KEY UPDATE rate_per_trip=VALUES(rate_per_trip),
+            additional_drop_amount=VALUES(additional_drop_amount), updated_by=VALUES(updated_by), updated_at=VALUES(updated_at)""",
+             (base, vals["rate_per_trip"], vals["additional_drop_amount"], who, when))
+    ids = [r["id"] for r in rows]
+    if LOCAL_MODE:
+        for x in _store["truck_requests"]:
+            if x["id"] in ids:
+                x["cost_updated_by"], x["cost_updated_at"] = who, when
+    else:
+        db_x("UPDATE truck_requests SET cost_updated_by=%s, cost_updated_at=%s WHERE id IN %s", (who, when, ids))
+    return {"ok": True, "trip_id": base, **vals}
+
+# --- Cost Analysis: one row per trip ------------------------------------------------------
+
+def _cost_candidates():
+    """Delivered requests and approved Foul Trips, with the names Cost Analysis shows."""
+    if LOCAL_MODE:
+        out = []
+        for r in _store["truck_requests"]:
+            if r.get("status_id") not in (4, 7):
+                continue
+            if r.get("status_id") == 7 and not (r.get("foul_trip_approved_by") or ""):
+                continue
+            x = row2d(r)
+            truck = next((t for t in _store["trucks"] if t["id"] == r.get("assigned_truck_id")), None) if r.get("assigned_truck_id") else None
+            x["v_id"] = r.get("vendor_id") or (truck or {}).get("vendor_id")
+            x["tt_id"] = r.get("truck_type_id") or (truck or {}).get("truck_type_id")
+            x["vendor_name"] = next((v["name"] for v in _store["vendors"] if v["id"] == x["v_id"]), "")
+            x["truck_type_name"] = next((t["name"] for t in _store["truck_types"] if t["id"] == x["tt_id"]), "")
+            x["account_name"] = next((a["name"] for a in _store["accounts"] if a["id"] == r.get("account_id")), "")
+            x["department_name"] = next((d["name"] for d in _store["departments"] if d["id"] == r.get("department_id")), "")
+            x["origin_port_name"] = next((p["name"] for p in _store["ports"] if p["id"] == r.get("origin_port_id")), "")
+            x["destination_port_name"] = next((p["name"] for p in _store["ports"] if p["id"] == r.get("destination_port_id")), "")
+            x["packaging_type_name"] = next((p["name"] for p in _store["packaging_types"] if p["id"] == r.get("packaging_type_id")), "")
+            x["status_name"] = "Delivered" if r.get("status_id") == 4 else "Foul Trip"
+            out.append(x)
+        return out
+    rows = db_q("""SELECT tr.id, tr.request_number, tr.trip_id, tr.drop_sequence, tr.status_id, tr.origin_port_id,
+        tr.destination_port_id, tr.account_id, tr.department_id, tr.international_mawb, tr.domestic_mawb, tr.fid,
+        tr.quantity, tr.arrived_pickup_datetime, tr.final_call_datetime, tr.call_datetime, tr.booking_date,
+        tr.end_unloading_datetime, tr.foul_trip_date, tr.foul_trip_count, tr.foul_trip_reason, tr.estimated_cost,
+        tr.actual_cost, tr.cost_updated_by, tr.cost_updated_at, tr.assigned_truck_id,
+        COALESCE(tr.vendor_id, tk.vendor_id) AS v_id, COALESCE(tr.truck_type_id, tk.truck_type_id) AS tt_id,
+        COALESCE(v.name, '') AS vendor_name, COALESCE(tt.name, '') AS truck_type_name, a.name AS account_name,
+        d.name AS department_name, po.name AS origin_port_name, pd.name AS destination_port_name,
+        pt.name AS packaging_type_name, ts.name AS status_name
+        FROM truck_requests tr LEFT JOIN trucks tk ON tk.id=tr.assigned_truck_id
+        LEFT JOIN vendors v ON v.id=COALESCE(tr.vendor_id, tk.vendor_id)
+        LEFT JOIN truck_types tt ON tt.id=COALESCE(tr.truck_type_id, tk.truck_type_id)
+        LEFT JOIN accounts a ON a.id=tr.account_id LEFT JOIN departments d ON d.id=tr.department_id
+        LEFT JOIN ports po ON po.id=tr.origin_port_id LEFT JOIN ports pd ON pd.id=tr.destination_port_id
+        LEFT JOIN packaging_types pt ON pt.id=tr.packaging_type_id LEFT JOIN truck_statuses ts ON ts.id=tr.status_id
+        WHERE tr.status_id IN (4,7) AND (tr.status_id<>7 OR (tr.foul_trip_approved_by IS NOT NULL AND tr.foul_trip_approved_by<>''))""")
+    return [row2d(r) for r in rows]
+
+def _trip_cost(base, members, ov, cache):
+    """Cost of one trip from its rate card (or the trip's Edit Cost), plus Fuel Surcharge and
+    VAT valid on its Arrived pickup date and the Foul Trip Cost of its foul trip requests."""
+    ms = sorted(members, key=lambda m: (m.get("drop_sequence") is None, m.get("drop_sequence") or 0, m.get("id") or 0))
+    priced, card = [], None
+    for m in ms:
+        c, share, basis = price_request(m, m.get("v_id"), m.get("tt_id"), None, cache)
+        card = card or c
+        priced.append((m, c, share if c else 0.0, basis if c else "No rate card"))
+    arrived = sorted(str(m.get("arrived_pickup_datetime"))[:10] for m in ms if m.get("arrived_pickup_datetime"))
+    trip_date = arrived[0] if arrived else (sorted(str(m.get("foul_trip_date"))[:10] for m in ms if m.get("foul_trip_date"))
+                                           or [trip_price_date(ms[0], _trip_members(base, cache))])[0]
+    dlv = [p for p in priced if p[0].get("status_id") == 4]
+    rate_card_part = sum(p[2] for p in dlv if p[3] == "Rate/Trip")
+    add_list = [p for p in dlv if p[3] == "Additional drop"]
+    add_card_part = sum(p[2] for p in add_list)
+    ov = ov or {}
+    rate_part = float(ov["rate_per_trip"]) if ov.get("rate_per_trip") is not None else rate_card_part
+    add_part = float(ov["additional_drop_amount"]) if ov.get("additional_drop_amount") is not None else add_card_part
+    fuel_pct, vat_pct = surcharge_for(trip_date)
+    fuel = round((rate_part + add_part) * fuel_pct / 100, 2)
+    vat = round((rate_part + add_part + fuel) * vat_pct / 100, 2)
+    foul = round(sum(foul_fuel_costs(p[1], p[2], 7, p[0].get("foul_trip_count"))[0] for p in priced if p[0].get("status_id") == 7), 2)
+    # Each request's Estimated / Actual Cost carries its share (Actual follows the Edit Cost).
+    for m, c, share, basis in priced:
+        if not c and not ov:
+            continue
+        est = share
+        if m.get("status_id") != 4:
+            act = 0.0
+        elif basis == "Rate/Trip":
+            act = rate_part
+        elif basis == "Additional drop":
+            tot = add_card_part
+            act = round(add_part * (share / tot if tot else 1.0 / len(add_list)), 2)
+        else:
+            act = 0.0
+        if abs(float(m.get("estimated_cost") or 0) - est) > 0.004 or abs(float(m.get("actual_cost") or 0) - act) > 0.004:
+            m["estimated_cost"], m["actual_cost"] = est, act
+            if LOCAL_MODE:
+                src = next((x for x in _store["truck_requests"] if x["id"] == m["id"]), None)
+                if src:
+                    src["estimated_cost"], src["actual_cost"] = est, act
+            else:
+                db_x("UPDATE truck_requests SET estimated_cost=%s, actual_cost=%s WHERE id=%s", (est, act, m["id"]))
+    dest_cities = list(dict.fromkeys(port_city(m.get("destination_port_id")) for m in ms if m.get("destination_port_id")))
+    origin_cities = list(dict.fromkeys(port_city(m.get("origin_port_id")) for m in ms if m.get("origin_port_id")))
+    n_dlv, n_foul = len(dlv), len(priced) - len(dlv)
+    return {
+        "trip_id": base, "trip_date": trip_date, "arrived_pickup_date": arrived[0] if arrived else None,
+        "status_name": "Delivered" if not n_foul else ("Foul Trip" if not n_dlv else f"Delivered {n_dlv} + Foul Trip {n_foul}"),
+        "delivered_count": n_dlv, "foul_count": n_foul, "request_count": len(ms),
+        "vendor_id": next((m.get("v_id") for m in ms if m.get("v_id")), None),
+        "vendor_name": next((m.get("vendor_name") for m in ms if m.get("vendor_name")), ""),
+        "truck_type_id": next((m.get("tt_id") for m in ms if m.get("tt_id")), None),
+        "truck_type_name": next((m.get("truck_type_name") for m in ms if m.get("truck_type_name")), ""),
+        "origin_city": " / ".join(origin_cities), "destination_cities": dest_cities,
+        "destination_city": dest_cities[0] if len(dest_cities) == 1 else " + ".join(dest_cities),
+        "multi_city": len(dest_cities) > 1,
+        "destination_port_count": len({m.get("destination_port_id") for m in ms if m.get("destination_port_id")}),
+        "accounts": list(dict.fromkeys(m.get("account_name") for m in ms if m.get("account_name"))),
+        "departments": list(dict.fromkeys(m.get("department_name") for m in ms if m.get("department_name"))),
+        "rate_card_id": (card or {}).get("id"), "has_rate_card": bool(card),
+        "card_rate_per_trip": float((card or {}).get("rate_per_trip") or 0),
+        "card_additional_drop_rate": float((card or {}).get("default_rate") or 0),
+        "rate_per_trip": round(rate_part, 2), "rate_per_trip_card": round(rate_card_part, 2),
+        "additional_drop_count": len(add_list), "additional_drop_amount": round(add_part, 2),
+        "additional_drop_amount_card": round(add_card_part, 2),
+        "rate_edited": ov.get("rate_per_trip") is not None, "additional_edited": ov.get("additional_drop_amount") is not None,
+        "fuel_surcharge_pct": fuel_pct, "fuel_surcharge_cost": fuel, "vat_pct": vat_pct, "vat_cost": vat,
+        "foul_trip_cost": foul, "total_cost": round(rate_part + add_part + fuel + vat + foul, 2),
+        "cost_updated_by": ov.get("updated_by") or next((m.get("cost_updated_by") for m in ms if m.get("cost_updated_by")), None),
+        "cost_updated_at": to_gmt8(ov.get("updated_at")) if ov.get("updated_at") else None,
+        "requests": [{"id": m.get("id"), "request_number": m.get("request_number"), "trip_id": m.get("trip_id"),
+                      "drop_sequence": m.get("drop_sequence"), "status_id": m.get("status_id"),
+                      "status_name": "Delivered" if m.get("status_id") == 4 else "Foul Trip",
+                      "account_name": m.get("account_name") or "", "department_name": m.get("department_name") or "",
+                      "origin_port_name": m.get("origin_port_name") or "", "origin_city": port_city(m.get("origin_port_id")),
+                      "destination_port_name": m.get("destination_port_name") or "",
+                      "destination_city": port_city(m.get("destination_port_id")),
+                      "international_mawb": m.get("international_mawb") or "", "domestic_mawb": m.get("domestic_mawb") or "",
+                      "fid": m.get("fid") or "", "packaging_type_name": m.get("packaging_type_name") or "",
+                      "quantity": m.get("quantity"), "rate_basis": basis, "rate_amount": round(share, 2),
+                      "actual_cost": m.get("actual_cost"),
+                      "arrived_pickup_datetime": to_gmt8(m.get("arrived_pickup_datetime")) if m.get("arrived_pickup_datetime") else None,
+                      "delivered_date": str(m.get("end_unloading_datetime") or "")[:10] or None,
+                      "foul_trip_date": str(m.get("foul_trip_date") or "")[:10] or None,
+                      "foul_trip_count": m.get("foul_trip_count"), "foul_trip_reason": m.get("foul_trip_reason")}
+                     for m, c, share, basis in priced]}
+
+def cost_trips(date_from, date_to, account_id=None, department_id=None, origin_city=None, destination_city=None,
+               vendor_id=None, status_id=None, truck_type_id=None, mawb=None):
+    accs, deps, vens, sts_, tts_ = (_id_list(account_id), _id_list(department_id), _id_list(vendor_id),
+                                    _id_list(status_id), _id_list(truck_type_id))
+    ocs = {city_norm(c) for c in str(origin_city or "").split("|") if city_norm(c)}
+    dcs = {city_norm(c) for c in str(destination_city or "").split("|") if city_norm(c)}
+    groups = {}
+    for r in _cost_candidates():
+        groups.setdefault(trip_base(r.get("trip_id")) or f"req-{r['id']}", []).append(r)
+    ovs = _trip_cost_rows(list(groups))
+    cache, out = {}, []
+    for base, ms in groups.items():
+        t = _trip_cost(base, ms, ovs.get(base), cache)
+        if not (date_from <= (t["trip_date"] or "") <= date_to):
+            continue
+        if vens and t["vendor_id"] not in vens: continue
+        if tts_ and t["truck_type_id"] not in tts_: continue
+        if accs and not any(m.get("account_id") in accs for m in ms): continue
+        if deps and not any(m.get("department_id") in deps for m in ms): continue
+        if sts_ and not any(m.get("status_id") in sts_ for m in ms): continue
+        if ocs and not any(city_norm(port_city(m.get("origin_port_id"))) in ocs for m in ms): continue
+        if dcs and not any(city_norm(c) in dcs for c in t["destination_cities"]): continue
+        if mawb:
+            q = mawb.lower()
+            if not any(q in ((m.get("international_mawb") or "") + " " + (m.get("domestic_mawb") or "")).lower() for m in ms):
+                continue
+        out.append(t)
+    out.sort(key=lambda t: (t["trip_date"] or "", t["trip_id"]), reverse=True)
+    tot = lambda k: round(sum(t[k] for t in out), 2)
+    vend = {}
+    for t in out:
+        v = vend.setdefault(t["vendor_name"] or "Unassigned vendor", {"vendor_name": t["vendor_name"] or "Unassigned vendor",
+                                                                    "trips": 0, "delivered": 0, "foul_trip": 0, "total_cost": 0.0})
+        v["trips"] += 1
+        v["delivered"] += 1 if t["delivered_count"] else 0
+        v["foul_trip"] += 1 if t["foul_count"] else 0
+        v["total_cost"] = round(v["total_cost"] + t["total_cost"], 2)
+    for v in vend.values():
+        v["pct"] = round(v["trips"] / len(out) * 100, 1) if out else 0
+    return {"total_trips": len(out), "delivered_trips": sum(1 for t in out if t["delivered_count"]),
+            "foul_trips": sum(1 for t in out if t["foul_count"]),
+            "total_requests": sum(t["request_count"] for t in out),
+            "total_rate_per_trip": tot("rate_per_trip"), "total_additional_drop": tot("additional_drop_amount"),
+            "total_fuel_surcharge_cost": tot("fuel_surcharge_cost"), "total_vat_cost": tot("vat_cost"),
+            "total_foul_trip_cost": tot("foul_trip_cost"), "total_cost": tot("total_cost"),
+            "vendor_summary": sorted(vend.values(), key=lambda v: -v["trips"]), "trips": out}
 
 # ---------------------------------------------------------------------------
 # Vendor Evaluations (Lead Time Performance)
@@ -9858,57 +10914,13 @@ def delete_eval(eid: int, request: Request):
 # Cost Summary
 # ---------------------------------------------------------------------------
 
-def sync_request_price(r, vendor_id, truck_type_id, pcache=None, ccache=None):
-    """Price a Delivered / Foul Trip request from its rate card and keep the stored figures
-    in line with it. Returns (card, amount, basis).
-
-    - Estimated Cost always follows the rate card.
-    - Delivered: Actual Cost follows the rate card while it is still the automatic figure
-      (blank or equal to the old Estimated Cost); a hand-entered Actual Cost is kept.
-    - Foul Trip: no Actual Cost - it is charged through the Foul Trip Cost instead."""
-    card, price, basis = price_request(r, vendor_id, truck_type_id, trip_primary_dest(r, pcache), ccache)
-    est = float(r.get("estimated_cost") or 0)
-    act = float(r.get("actual_cost") or 0)
-    st = r.get("status_id")
-    new_est, new_act = est, act
-    if card:
-        new_est = price
-        if st == 4 and (not act or abs(act - est) < 0.005):
-            new_act = price
-    if st == 7:
-        new_act = 0
-    if (new_est, new_act) != (est, act):
-        r["estimated_cost"], r["actual_cost"] = new_est, new_act
-        if not LOCAL_MODE and r.get("id"):
-            db_x("UPDATE truck_requests SET estimated_cost=%s, actual_cost=%s WHERE id=%s", (new_est, new_act, r["id"]))
-    return card, (price if card else est), basis
-
-def total_cost_of(row, foul_cost=None, fuel_cost=None):
-    """Total Cost on Cost Analysis.
-
-    Actual Cost + Toll Fee + Management Fee + Fuel + Parking + Miscellaneous + Manpower
-    + Toll + Welfare + WH Rental + Toll Fee (Easytrip) + Toll Fee (Autosweep)
-    + Foul Trip Cost + Fuel Surcharge Cost.
-    """
-    if foul_cost is None:
-        foul_cost = row.get("foul_trip_cost") or 0
-    if fuel_cost is None:
-        fuel_cost = row.get("fuel_surcharge_cost") or 0
-    base = (row.get("actual_cost") or 0) + sum(row.get(f) or 0 for f in BULK_COST_FIELDS)
-    return round(base + foul_cost + fuel_cost, 2)
-
 def foul_fuel_costs(rate_match, base, status_id, foul_trip_count):
-    """Rate-based additions shown on Cost Analysis. `base` is the request's own rate from
-    its rate card (see pick_rate): Rate/Trip when its origin + destination match the card's
-    Main Destination, otherwise its Additional Destination Drop rate or the Default Rate.
-
-    Foul Trip Cost  = base x foul_trip_pct% x foul_trip_count (Foul Trip only)
-    Fuel Surcharge  = base x fuel_surcharge_pct%            (Delivered only - a Foul Trip
-                                                              carries no fuel surcharge)
-    """
+    """Foul Trip Cost of a request = its share of the trip price (Rate/Trip on drop 1, else
+    the Additional drop rate - see price_request) x the card's Foul Trip % x the Foul Trip
+    Count Confirmation (Foul Trip only). Returns (foul trip cost, 0): Fuel Surcharge and VAT
+    are worked out per trip on Cost Analysis (cost_trips)."""
     base = base or 0
     foul_pct = float(rate_match.get("foul_trip_pct") or 0) if rate_match else 0
-    fuel_pct = float(rate_match.get("fuel_surcharge_pct") or 0) if rate_match else 0
     try:
         cnt = int(foul_trip_count or 0)
     except (TypeError, ValueError):
@@ -9916,314 +10928,27 @@ def foul_fuel_costs(rate_match, base, status_id, foul_trip_count):
     if cnt not in (1, 2):
         cnt = 1
     foul_cost = round(base * foul_pct / 100 * cnt, 2) if status_id == 7 and foul_pct else 0
-    fuel_cost = round(base * fuel_pct / 100, 2) if status_id == 4 and fuel_pct else 0
-    return foul_cost, fuel_cost
-
-def cost_summary_stats(rows):
-    """Expanded Cost Analysis headline numbers (rows are the filtered requests)."""
-    est = round(sum(r.get("estimated_cost") or 0 for r in rows), 2)
-    act = round(sum(r.get("actual_cost") or 0 for r in rows), 2)
-    foul = round(sum(r.get("foul_trip_cost") or 0 for r in rows), 2)
-    fuel = round(sum(r.get("fuel_surcharge_cost") or 0 for r in rows), 2)
-    vend = {}
-    for r in rows:
-        name = (r.get("vendor_name") or "").strip() or "Unassigned"
-        d = vend.setdefault(name, {"vendor_name": name, "requests": 0, "delivered": 0, "foul_trip": 0})
-        d["requests"] += 1
-        if r.get("status_id") == 4: d["delivered"] += 1
-        if r.get("status_id") == 7: d["foul_trip"] += 1
-    total = len(rows)
-    vendor_summary = [dict(d, pct=(round(100.0 * d["requests"] / total, 1) if total else 0.0))
-                      for d in vend.values()]
-    vendor_summary.sort(key=lambda d: (-d["requests"], d["vendor_name"]))
-    return {
-        "total_requests": len(rows),
-        "total_estimated_cost": est,
-        "total_actual_cost": act,
-        "delivered": sum(1 for r in rows if r.get("status_id") == 4),
-        "foul_trip": sum(1 for r in rows if r.get("status_id") == 7),
-        "total_foul_trip_cost": foul,
-        "total_fuel_surcharge_cost": fuel,
-        "total_cost": round(sum(total_cost_of(r) for r in rows), 2),
-        "vendor_summary": vendor_summary,
-    }
+    # Fuel Surcharge is no longer on the rate card: it is set (with VAT) for all vendors and
+    # truck types under Rate Card Management > Fuel Surcharge & VAT and charged per trip.
+    return foul_cost, 0
 
 @app.get("/api/cost-summary")
 def cost_summary(request: Request, date_from: str = Query(...), date_to: str = Query(...),
-    account_id: Optional[int] = None, department_id: Optional[int] = None,
-    origin_port_id: Optional[int] = None, destination_port_id: Optional[int] = None,
-    vendor_id: Optional[int] = None, status_id: Optional[int] = None,
-    mawb: Optional[str] = None):
+    account_id: Optional[str] = None, department_id: Optional[str] = None,
+    origin_city: Optional[str] = None, destination_city: Optional[str] = None,
+    vendor_id: Optional[str] = None, status_id: Optional[str] = None,
+    truck_type_id: Optional[str] = None, mawb: Optional[str] = None):
+    """Cost Analysis by trip: trips whose Arrived pickup date is in the range (a trip that
+    never arrived: its Foul Trip date). Dropdown filters take several values (cities '|')."""
     require_page_unlock(request, "cost")
     get_user(request)
-    if LOCAL_MODE:
-        reqs = _store["truck_requests"]
-        flt = []
-        for r in reqs:
-            if account_id and r.get("account_id") != account_id: continue
-            if department_id and r.get("department_id") != department_id: continue
-            fc = str(r.get("final_call_datetime") or r.get("call_datetime") or "")[:10]
-            if not fc or fc < date_from or fc > date_to: continue
-            if origin_port_id and r.get("origin_port_id") != origin_port_id: continue
-            if destination_port_id and r.get("destination_port_id") != destination_port_id: continue
-            # Cost Analysis covers Delivered + Foul Trip, and a Foul Trip only counts
-            # once an admin has green-ticked it on the Foul Trip Approval page.
-            if r.get("status_id") not in (4, 7): continue
-            if r.get("status_id") == 7 and not (r.get("foul_trip_approved_by") or ""): continue
-            if status_id and r.get("status_id") != status_id: continue
-            truck = next((t for t in _store["trucks"] if t["id"] == r.get("assigned_truck_id")), None)
-            if vendor_id and (not truck or truck.get("vendor_id") != vendor_id): continue
-            if mawb:
-                m = mawb.lower()
-                if m not in ((r.get("international_mawb") or "") + " " + (r.get("domestic_mawb") or "")).lower(): continue
-            flt.append(r)
-        req_list = []
-        pcache, ccache = {}, {}
-        for r in flt:
-            sn = next((s["name"] for s in _store["truck_statuses"] if s["id"] == r.get("status_id")), "Unknown")
-            sc = next((s["color"] for s in _store["truck_statuses"] if s["id"] == r.get("status_id")), "#6B7280")
-            truck = next((t for t in _store["trucks"] if t["id"] == r.get("assigned_truck_id")), None)
-            tt_id = r.get("truck_type_id") or (truck.get("truck_type_id") if truck else None)
-            ttn = next((t["name"] for t in _store["truck_types"] if t["id"] == tt_id), "")
-            origin_name = next((p["name"] for p in _store["ports"] if p["id"] == r.get("origin_port_id")), "")
-            dest_name = next((p["name"] for p in _store["ports"] if p["id"] == r.get("destination_port_id")), "")
-            v_id = (truck.get("vendor_id") if truck else None) or r.get("vendor_id")
-            vname = next((v["name"] for v in _store["vendors"] if v["id"] == v_id), "") if v_id else ""
-            acct_name = next((a["name"] for a in _store["accounts"] if a["id"] == r.get("account_id")), "")
-            dept_name = next((d["name"] for d in _store["departments"] if d["id"] == r.get("department_id")), "")
-            v_rate = (truck.get("vendor_id") if truck else None) or r.get("vendor_id")
-            rate_match, est, basis = sync_request_price(r, v_rate, tt_id, pcache, ccache)
-            foul_cost, fuel_cost = foul_fuel_costs(rate_match, est, r.get("status_id"), r.get("foul_trip_count"))
-            rd = {k: r.get(k) for k in ("id", "trip_id", "request_number", "quantity", "weight_kg", "volume_cbm",
-                "pickup_datetime", "call_datetime", "final_call_datetime", "estimated_cost", "actual_cost", "assigned_truck_id", "status_id",
-                "foul_trip_reason", "foul_trip_date", "foul_trip_count", "cancellation_date", "booking_date", "international_mawb", "domestic_mawb",
-                "end_unloading_datetime", "toll_fee", "management_fee", "fuel", "parking", "miscellaneous", "manpower",
-                "toll", "welfare", "wh_rental", "toll_fee_easytrip", "toll_fee_autosweep", "cost_updated_by",
-                "cost_updated_at")}
-            rd["cost_updated_at"] = to_gmt8(rd.get("cost_updated_at")) if rd.get("cost_updated_at") else None
-            rd["delivered_date"] = (r.get("end_unloading_datetime") or "")[:10]
-            rd["rate_basis"] = basis
-            rd["rate_amount"] = est
-            rd["foul_trip_cost"] = foul_cost
-            rd["fuel_surcharge_cost"] = fuel_cost
-            rd["total_cost"] = total_cost_of(rd, foul_cost, fuel_cost)
-            cu = next((u for u in _store["users"] if u.get("email") == rd.get("cost_updated_by")), None)
-            rd["cost_updated_by_name"] = cu.get("name", "") if cu else ""
-            rd["cost_updated_by_email"] = rd.get("cost_updated_by") or ""
-            rd["status_name"] = sn
-            rd["status_color"] = sc
-            rd["truck_type_name"] = ttn
-            rd["origin_port_name"] = origin_name
-            rd["destination_port_name"] = dest_name
-            rd["vendor_name"] = vname
-            rd["account_name"] = acct_name
-            rd["department_name"] = dept_name
-            if r.get("assigned_truck_id") and r.get("status_id") in (2, 3, 4, 5, 7):
-                truck_reqs = [x for x in _store["truck_requests"] if x.get("assigned_truck_id") == r["assigned_truck_id"]]
-                rd["trip_id"] = resolve_trip_id(r, truck_reqs)
-            else:
-                rd["trip_id"] = r.get("trip_id") or None
-            req_list.append(rd)
-        coords = get_port_coords_map()
-        add_distances_to_requests(req_list, coords)
-        return {**cost_summary_stats(req_list), "requests": req_list}
-    wh = ["DATE(COALESCE(tr.final_call_datetime, tr.call_datetime))>=%s", "DATE(COALESCE(tr.final_call_datetime, tr.call_datetime))<=%s"]
-    pa = [date_from, date_to]
-    if account_id: wh.append("tr.account_id=%s"); pa.append(account_id)
-    if department_id: wh.append("tr.department_id=%s"); pa.append(department_id)
-    if origin_port_id: wh.append("tr.origin_port_id=%s"); pa.append(origin_port_id)
-    if destination_port_id: wh.append("tr.destination_port_id=%s"); pa.append(destination_port_id)
-    if vendor_id: wh.append("(tk.vendor_id=%s OR tr.vendor_id=%s)"); pa.extend([vendor_id, vendor_id])
-    # Cost Analysis covers Delivered + Foul Trip, and a Foul Trip only counts
-    # once an admin has green-ticked it on the Foul Trip Approval page.
-    wh.append("tr.status_id IN (4,7)")
-    wh.append("(tr.status_id<>7 OR (tr.foul_trip_approved_by IS NOT NULL AND tr.foul_trip_approved_by<>''))")
-    if status_id: wh.append("tr.status_id=%s"); pa.append(status_id)
-    if mawb: wh.append("(tr.international_mawb LIKE %s OR tr.domestic_mawb LIKE %s)"); pa.extend([f"%{mawb}%", f"%{mawb}%"])
-    ws = " AND ".join(wh)
-    reqs = db_q(f"""SELECT tr.*, ts.name as status_name, ts.color as status_color,
-        COALESCE(tt.name, ttt.name) as truck_type_name, po.name as origin_port_name, pd.name as destination_port_name,
-        COALESCE(v.name, vv.name) as vendor_name, a.name as account_name, d.name as department_name,
-        cu.name as cost_updated_by_name, tr.cost_updated_by as cost_updated_by_email,
-        tk.vendor_id as rate_vendor_id, tk.truck_type_id as rate_truck_type_id
-        FROM truck_requests tr LEFT JOIN truck_statuses ts ON tr.status_id=ts.id
-        LEFT JOIN truck_types tt ON tr.truck_type_id=tt.id
-        LEFT JOIN ports po ON tr.origin_port_id=po.id LEFT JOIN ports pd ON tr.destination_port_id=pd.id
-        LEFT JOIN trucks tk ON tr.assigned_truck_id=tk.id LEFT JOIN vendors v ON tk.vendor_id=v.id
-        LEFT JOIN vendors vv ON tr.vendor_id=vv.id
-        LEFT JOIN truck_types ttt ON tk.truck_type_id=ttt.id
-        LEFT JOIN accounts a ON tr.account_id=a.id LEFT JOIN departments d ON tr.department_id=d.id
-        LEFT JOIN users cu ON tr.cost_updated_by=cu.email
-        WHERE {ws} ORDER BY tr.created_at DESC""", tuple(pa))
-    pcache, ccache = {}, {}
-    for i in reqs:
-        rate, base, basis = sync_request_price(i, i.get("rate_vendor_id") or i.get("vendor_id"),
-                                               i.get("truck_type_id") or i.get("rate_truck_type_id"), pcache, ccache)
-        foul_cost, fuel_cost = foul_fuel_costs(rate, base, i.get("status_id"), i.get("foul_trip_count"))
-        i["rate_basis"] = basis
-        i["rate_amount"] = base
-        i["foul_trip_cost"] = foul_cost
-        i["fuel_surcharge_cost"] = fuel_cost
-        i["total_cost"] = total_cost_of(i, foul_cost, fuel_cost)
-        if i.get("assigned_truck_id") and i.get("status_id") in (2, 3, 4, 5, 7):
-            truck_reqs = db_q("""SELECT id, request_number, status_id, drop_sequence, trip_id,
-                account_id, assigned_truck_id FROM truck_requests WHERE assigned_truck_id=%s""",
-                (i["assigned_truck_id"],))
-            i["trip_id"] = resolve_trip_id(i, truck_reqs)
-        else:
-            i["trip_id"] = i.get("trip_id") or None
-        i["delivered_date"] = (i.get("end_unloading_datetime") or "")[:10]
-        i["cost_updated_at"] = to_gmt8(i.get("cost_updated_at")) if i.get("cost_updated_at") else None
-    coords = get_port_coords_map()
-    add_distances_to_requests(reqs, coords)
-    return {**cost_summary_stats(reqs), "requests": reqs}
+    return cost_trips(date_from, date_to, account_id, department_id, origin_city, destination_city,
+                      vendor_id, status_id, truck_type_id, mawb)
 
 BULK_COST_FIELDS = ("toll_fee", "management_fee", "fuel", "parking", "miscellaneous", "manpower",
                     "toll", "welfare", "wh_rental", "toll_fee_easytrip", "toll_fee_autosweep")
-# Final Call is optional at allocation. Every "Final Call From / To" filter uses the
-# Initial Call (TBC) date for a request that has no Final Call yet, so no request
-# drops out of a report just because its Final Call was never set.
-# Fixed statement per cost field, so no SQL text is ever built from request input.
-# The ID list goes in as one parameter: PyMySQL expands a list to (1,2,3) itself.
-BULK_COST_ADD_SQL = {
-    "toll_fee": "UPDATE truck_requests SET toll_fee=COALESCE(toll_fee,0)+%s WHERE id IN %s",
-    "management_fee": "UPDATE truck_requests SET management_fee=COALESCE(management_fee,0)+%s WHERE id IN %s",
-    "fuel": "UPDATE truck_requests SET fuel=COALESCE(fuel,0)+%s WHERE id IN %s",
-    "parking": "UPDATE truck_requests SET parking=COALESCE(parking,0)+%s WHERE id IN %s",
-    "miscellaneous": "UPDATE truck_requests SET miscellaneous=COALESCE(miscellaneous,0)+%s WHERE id IN %s",
-    "manpower": "UPDATE truck_requests SET manpower=COALESCE(manpower,0)+%s WHERE id IN %s",
-    "toll": "UPDATE truck_requests SET toll=COALESCE(toll,0)+%s WHERE id IN %s",
-    "welfare": "UPDATE truck_requests SET welfare=COALESCE(welfare,0)+%s WHERE id IN %s",
-    "wh_rental": "UPDATE truck_requests SET wh_rental=COALESCE(wh_rental,0)+%s WHERE id IN %s",
-    "toll_fee_easytrip": "UPDATE truck_requests SET toll_fee_easytrip=COALESCE(toll_fee_easytrip,0)+%s WHERE id IN %s",
-    "toll_fee_autosweep": "UPDATE truck_requests SET toll_fee_autosweep=COALESCE(toll_fee_autosweep,0)+%s WHERE id IN %s",
-}
-BULK_COST_STAMP_SQL = "UPDATE truck_requests SET cost_updated_by=%s, cost_updated_at=%s WHERE id IN %s"
-
-def _bulk_cost_targets(date_from, date_to, vendor_id=None, truck_type_id=None):
-    """Delivered + approved Foul Trip requests a bulk cost update can apply to: matched by
-    Delivered Date (End Unloading) or Foul Trip Date, vendor and truck type."""
-    if LOCAL_MODE:
-        out = []
-        for r in _store["truck_requests"]:
-            if r.get("status_id") not in (4, 7):
-                continue
-            if r.get("status_id") == 7 and not (r.get("foul_trip_approved_by") or ""):
-                continue
-            d = (r.get("foul_trip_date") or str(r.get("end_unloading_datetime") or "")[:10])[:10]
-            if not d or d < date_from or d > date_to:
-                continue
-            trow = next((x for x in _store["trucks"] if x["id"] == r.get("assigned_truck_id")), None) if r.get("assigned_truck_id") else None
-            tv = (trow or {}).get("vendor_id") or r.get("vendor_id")
-            tt = r.get("truck_type_id") or (trow or {}).get("truck_type_id")
-            if vendor_id and tv != vendor_id:
-                continue
-            if truck_type_id and tt != truck_type_id:
-                continue
-            out.append({"id": r["id"], "request_number": r.get("request_number"), "trip_id": r.get("trip_id"),
-                        "status_id": r.get("status_id"), "match_date": d,
-                        "vendor_name": next((v["name"] for v in _store["vendors"] if v["id"] == tv), ""),
-                        "truck_type_name": next((t["name"] for t in _store["truck_types"] if t["id"] == tt), ""),
-                        "destination_port_name": next((p["name"] for p in _store["ports"] if p["id"] == r.get("destination_port_id")), "")})
-    else:
-        wh = ["tr.status_id IN (4,7)", "(tr.status_id<>7 OR (tr.foul_trip_approved_by IS NOT NULL AND tr.foul_trip_approved_by<>''))",
-              "COALESCE(tr.foul_trip_date, DATE(tr.end_unloading_datetime)) BETWEEN %s AND %s"]
-        pa = [date_from, date_to]
-        if vendor_id:
-            wh.append("COALESCE(tk.vendor_id, tr.vendor_id)=%s"); pa.append(vendor_id)
-        if truck_type_id:
-            wh.append("COALESCE(tr.truck_type_id, tk.truck_type_id)=%s"); pa.append(truck_type_id)
-        out = db_q(f"""SELECT tr.id, tr.request_number, tr.trip_id, tr.status_id,
-            COALESCE(tr.foul_trip_date, DATE(tr.end_unloading_datetime)) AS match_date,
-            v.name AS vendor_name, tt.name AS truck_type_name, pd.name AS destination_port_name
-            FROM truck_requests tr
-            LEFT JOIN trucks tk ON tr.assigned_truck_id=tk.id
-            LEFT JOIN vendors v ON v.id=COALESCE(tk.vendor_id, tr.vendor_id)
-            LEFT JOIN truck_types tt ON tt.id=COALESCE(tr.truck_type_id, tk.truck_type_id)
-            LEFT JOIN ports pd ON pd.id=tr.destination_port_id
-            WHERE {' AND '.join(wh)}""", tuple(pa))
-    for r in out:
-        r["status_name"] = "Foul Trip" if r.get("status_id") == 7 else "Delivered"
-        r["match_date"] = str(r.get("match_date") or "")[:10]
-    out.sort(key=lambda r: (r["match_date"], r.get("trip_id") or "", r.get("request_number") or ""))
-    return out
-
-def _bulk_filters(body):
-    date_from = (body.get("date_from") or "").strip()
-    date_to = (body.get("date_to") or "").strip()
-    if not date_from or not date_to:
-        raise HTTPException(400, "Date From and Date To are required")
-    try:
-        vendor_id = int(body.get("vendor_id")) if body.get("vendor_id") else None
-        truck_type_id = int(body.get("truck_type_id")) if body.get("truck_type_id") else None
-    except (TypeError, ValueError):
-        raise HTTPException(400, "Invalid vendor or truck type")
-    return date_from, date_to, vendor_id, truck_type_id
-
-@app.post("/api/cost-summary/bulk-matches")
-async def bulk_cost_matches(request: Request):
-    require_page_unlock(request, "cost")
-    """Requests a bulk cost update could apply to, for the user to pick from."""
-    require_admin(request)
-    body = await request.json()
-    return {"items": _bulk_cost_targets(*_bulk_filters(body))}
-
-@app.post("/api/cost-summary/bulk-update")
-async def bulk_cost_update(request: Request):
-    require_page_unlock(request, "cost")
-    bulk_user = require_admin(request)
-    body = await request.json()
-    date_from, date_to, vendor_id, truck_type_id = _bulk_filters(body)
-    split = bool(body.get("split"))
-    amounts = {}
-    for k, v in (body.get("amounts") or {}).items():
-        if k not in BULK_COST_FIELDS:
-            raise HTTPException(400, f"Unknown field: {k}")
-        if v is None or str(v).strip() == "":
-            continue
-        try:
-            f = float(v)
-        except (TypeError, ValueError):
-            raise HTTPException(400, f"Invalid amount for {k}")
-        if f < 0:
-            raise HTTPException(400, "Amounts cannot be negative")
-        if f:
-            amounts[k] = f
-    if not amounts:
-        raise HTTPException(400, "Enter at least one amount")
-    matches = _bulk_cost_targets(date_from, date_to, vendor_id, truck_type_id)
-    ids = [m["id"] for m in matches]
-    if "request_ids" in body:
-        try:
-            chosen = {int(x) for x in (body.get("request_ids") or [])}
-        except (TypeError, ValueError):
-            raise HTTPException(400, "Invalid request selection")
-        if not chosen:
-            raise HTTPException(400, "Select at least one truck request")
-        if chosen - set(ids):
-            raise HTTPException(400, "Some selected requests no longer match the date range, vendor and truck type - refresh the list")
-        ids = [i for i in ids if i in chosen]
-    n = len(ids)
-    if not n:
-        raise HTTPException(400, "No matching requests found")
-    out_fields = {}
-    stamp, who = nows(), bulk_user.get("email", "")
-    for k, v in amounts.items():
-        add = round((v / n) if split else v, 2)
-        out_fields[k] = add
-        if LOCAL_MODE:
-            for r in _store["truck_requests"]:
-                if r["id"] in ids:
-                    r[k] = round((r.get(k) or 0) + add, 2)
-        else:
-            db_x(BULK_COST_ADD_SQL[k], (add, [int(i) for i in ids]))
-    if LOCAL_MODE:
-        for r in _store["truck_requests"]:
-            if r["id"] in ids:
-                r["cost_updated_by"], r["cost_updated_at"] = who, stamp
-    else:
-        db_x(BULK_COST_STAMP_SQL, (who, stamp, [int(i) for i in ids]))
-    return {"ok": True, "updated": n, "field_amount": out_fields}
+# Bulk Cost Update (Toll Fee, Management Fee, Fuel, Parking, ...) was removed: Cost Analysis
+# is by trip - Rate/Trip + Additional drops (Edit Cost per trip) + Fuel Surcharge + VAT.
 
 # ---------------------------------------------------------------------------
 # Google Sheets Sync Endpoints (public, no auth — for Apps Script)
@@ -10299,13 +11024,16 @@ def sync_masterlist():
 
 @app.get("/api/sync/rates")
 def sync_rates():
+    """Rate Card Management sheet: every rate card (by city) - Valid start / end dates."""
     rows = _sync_call(list_rates)
-    pname = {p["id"]: p["name"] for p in (_store["ports"] if LOCAL_MODE else db_q("SELECT id, name FROM ports"))}
     for r in rows:
-        drops = _rate_drops(r)
-        r["additional_drops"] = "; ".join(f"{pname.get(d.get('port_id'), d.get('port_id'))}: {d.get('rate_per_trip', 0)}"
-                                          for d in drops if isinstance(d, dict))
+        r["valid_start"] = str(r.get("effective_date") or "")[:10]
+        r["valid_end"] = str(r.get("expiry_date") or "")[:10]
     return rows
+
+@app.get("/api/sync/rate-surcharges")
+def sync_rate_surcharges():
+    return _sync_call(list_surcharges)
 
 @app.get("/api/sync/evaluation")
 def sync_evaluation():
@@ -10313,7 +11041,14 @@ def sync_evaluation():
 
 @app.get("/api/sync/cost")
 def sync_cost():
-    return _sync_call(cost_summary, date_from="1900-01-01", date_to="2999-12-31").get("requests", [])
+    """Cost Analysis sheet: one row per trip (destination cities joined with ' + ')."""
+    trips = _sync_call(cost_summary, date_from="1900-01-01", date_to="2999-12-31").get("trips", [])
+    for t in trips:
+        t["request_numbers"] = ", ".join(r.get("request_number") or "" for r in t.get("requests", []))
+        t["accounts_text"] = ", ".join(t.get("accounts") or [])
+        t["departments_text"] = ", ".join(t.get("departments") or [])
+        t.pop("requests", None)
+    return trips
 
 @app.get("/api/sync/foul-trips")
 def sync_foul_trips():

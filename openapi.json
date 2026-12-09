@@ -4274,6 +4274,7 @@
     "/api/vendor-rates": {
       "get": {
         "summary": "List Rates",
+        "description": "Rate cards (by origin city -> destination city). origin_city / destination_city take\nseveral cities separated by '|'; current_only=1 leaves out cards whose Valid end date passed.",
         "operationId": "list_rates_api_vendor_rates_get",
         "parameters": [
           {
@@ -4290,6 +4291,80 @@
                 }
               ],
               "title": "Vendor Name"
+            }
+          },
+          {
+            "name": "origin_city",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Origin City"
+            }
+          },
+          {
+            "name": "destination_city",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Destination City"
+            }
+          },
+          {
+            "name": "truck_type_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Truck Type Id"
+            }
+          },
+          {
+            "name": "vendor_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vendor Id"
+            }
+          },
+          {
+            "name": "current_only",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 0,
+              "title": "Current Only"
             }
           },
           {
@@ -4361,6 +4436,22 @@
         }
       }
     },
+    "/api/rate-cities": {
+      "get": {
+        "summary": "Rate Cities",
+        "operationId": "rate_cities_api_rate_cities_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/vendor-rates/{rid}": {
       "put": {
         "summary": "Update Rate",
@@ -4408,6 +4499,362 @@
             "schema": {
               "type": "integer",
               "title": "Rid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/vendor-rates/template": {
+      "get": {
+        "summary": "Rate Template",
+        "description": "Every CURRENT rate card (Valid end date not passed; with the page's filters), sorted by\nthe chosen group view, in an Excel template with drop-down lists - edit rows, add rows\n(blank Rate ID) and upload it back.",
+        "operationId": "rate_template_api_vendor_rates_template_get",
+        "parameters": [
+          {
+            "name": "group_by",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "vendor",
+              "title": "Group By"
+            }
+          },
+          {
+            "name": "vendor_name",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vendor Name"
+            }
+          },
+          {
+            "name": "origin_city",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Origin City"
+            }
+          },
+          {
+            "name": "destination_city",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Destination City"
+            }
+          },
+          {
+            "name": "truck_type_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Truck Type Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/vendor-rates/bulk": {
+      "post": {
+        "summary": "Rate Bulk",
+        "description": "Check (apply=0) or save (apply=1) an uploaded Rate Card template: rows with a Rate ID\nedit that card, rows without add a card. Nothing is saved while any row has an error.",
+        "operationId": "rate_bulk_api_vendor_rates_bulk_post",
+        "parameters": [
+          {
+            "name": "apply",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 0,
+              "title": "Apply"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_rate_bulk_api_vendor_rates_bulk_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/rate-surcharges": {
+      "get": {
+        "summary": "List Surcharges",
+        "operationId": "list_surcharges_api_rate_surcharges_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Create Surcharge",
+        "operationId": "create_surcharge_api_rate_surcharges_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/rate-surcharges/{sid}": {
+      "put": {
+        "summary": "Update Surcharge",
+        "operationId": "update_surcharge_api_rate_surcharges__sid__put",
+        "parameters": [
+          {
+            "name": "sid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Sid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete Surcharge",
+        "operationId": "delete_surcharge_api_rate_surcharges__sid__delete",
+        "parameters": [
+          {
+            "name": "sid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Sid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/rate-surcharges/template": {
+      "get": {
+        "summary": "Surcharge Template",
+        "operationId": "surcharge_template_api_rate_surcharges_template_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/rate-surcharges/bulk": {
+      "post": {
+        "summary": "Surcharge Bulk",
+        "operationId": "surcharge_bulk_api_rate_surcharges_bulk_post",
+        "parameters": [
+          {
+            "name": "apply",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 0,
+              "title": "Apply"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_surcharge_bulk_api_rate_surcharges_bulk_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/trips/{base}/cost": {
+      "put": {
+        "summary": "Edit Trip Cost",
+        "description": "Edit Cost of a trip: Rate/Trip and Additional drops (PHP) of the trip. A blank value goes\nback to the rate card. Fuel Surcharge and VAT are worked out on top.",
+        "operationId": "edit_trip_cost_api_trips__base__cost_put",
+        "parameters": [
+          {
+            "name": "base",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Base"
             }
           }
         ],
@@ -4691,6 +5138,7 @@
     "/api/cost-summary": {
       "get": {
         "summary": "Cost Summary",
+        "description": "Cost Analysis by trip: trips whose Arrived pickup date is in the range (a trip that\nnever arrived: its Foul Trip date). Dropdown filters take several values (cities '|').",
         "operationId": "cost_summary_api_cost_summary_get",
         "parameters": [
           {
@@ -4718,7 +5166,7 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "integer"
+                  "type": "string"
                 },
                 {
                   "type": "null"
@@ -4734,7 +5182,7 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "integer"
+                  "type": "string"
                 },
                 {
                   "type": "null"
@@ -4744,35 +5192,35 @@
             }
           },
           {
-            "name": "origin_port_id",
+            "name": "origin_city",
             "in": "query",
             "required": false,
             "schema": {
               "anyOf": [
                 {
-                  "type": "integer"
+                  "type": "string"
                 },
                 {
                   "type": "null"
                 }
               ],
-              "title": "Origin Port Id"
+              "title": "Origin City"
             }
           },
           {
-            "name": "destination_port_id",
+            "name": "destination_city",
             "in": "query",
             "required": false,
             "schema": {
               "anyOf": [
                 {
-                  "type": "integer"
+                  "type": "string"
                 },
                 {
                   "type": "null"
                 }
               ],
-              "title": "Destination Port Id"
+              "title": "Destination City"
             }
           },
           {
@@ -4782,7 +5230,7 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "integer"
+                  "type": "string"
                 },
                 {
                   "type": "null"
@@ -4798,13 +5246,29 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "integer"
+                  "type": "string"
                 },
                 {
                   "type": "null"
                 }
               ],
               "title": "Status Id"
+            }
+          },
+          {
+            "name": "truck_type_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Truck Type Id"
             }
           },
           {
@@ -4846,38 +5310,6 @@
         }
       }
     },
-    "/api/cost-summary/bulk-matches": {
-      "post": {
-        "summary": "Bulk Cost Matches",
-        "operationId": "bulk_cost_matches_api_cost_summary_bulk_matches_post",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/cost-summary/bulk-update": {
-      "post": {
-        "summary": "Bulk Cost Update",
-        "operationId": "bulk_cost_update_api_cost_summary_bulk_update_post",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/sync/masterlist": {
       "get": {
         "summary": "Sync Masterlist",
@@ -4897,7 +5329,24 @@
     "/api/sync/rates": {
       "get": {
         "summary": "Sync Rates",
+        "description": "Rate Card Management sheet: every rate card (by city) - Valid start / end dates.",
         "operationId": "sync_rates_api_sync_rates_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sync/rate-surcharges": {
+      "get": {
+        "summary": "Sync Rate Surcharges",
+        "operationId": "sync_rate_surcharges_api_sync_rate_surcharges_get",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -4929,6 +5378,7 @@
     "/api/sync/cost": {
       "get": {
         "summary": "Sync Cost",
+        "description": "Cost Analysis sheet: one row per trip (destination cities joined with ' + ').",
         "operationId": "sync_cost_api_sync_cost_get",
         "responses": {
           "200": {
@@ -5515,6 +5965,20 @@
         ],
         "title": "Body_bulk_validate_api_requests_bulk_validate_post"
       },
+      "Body_rate_bulk_api_vendor_rates_bulk_post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "title": "File"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_rate_bulk_api_vendor_rates_bulk_post"
+      },
       "Body_scan_photo_api_scan_requests__rid__photo_post": {
         "properties": {
           "file": {
@@ -5533,6 +5997,20 @@
           "file"
         ],
         "title": "Body_scan_photo_api_scan_requests__rid__photo_post"
+      },
+      "Body_surcharge_bulk_api_rate_surcharges_bulk_post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "title": "File"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_surcharge_bulk_api_rate_surcharges_bulk_post"
       },
       "Body_upload_att_api_requests__rid__attachments_post": {
         "properties": {
