@@ -2669,11 +2669,18 @@ async def put_capacity_conversion(request: Request):
 
 @app.get("/api/trip-utilisation")
 def trip_utilisation(request: Request, final_from: Optional[str] = None, final_to: Optional[str] = None,
-    department_id: Optional[int] = None, origin_port_id: Optional[int] = None,
-    vendor_id: Optional[int] = None, truck_type_id: Optional[int] = None):
+    department_id: Optional[str] = None, origin_port_id: Optional[str] = None,
+    vendor_id: Optional[str] = None, truck_type_id: Optional[str] = None,
+    origin_city: Optional[str] = None):
+    """Delivered trips with their utilisation. Dropdown filters take several values (comma
+    separated); origin_city takes city keys as origin_city_key gives them ('city:manila')."""
     require_page_unlock(request, "trip-utilisation")
     require_admin(request)
     cfg = load_capacity_conversion()
+    f_dept, f_org = _id_list(department_id), _id_list(origin_port_id)
+    f_ven, f_tt = _id_list(vendor_id), _id_list(truck_type_id)
+    f_city = {c.strip().lower() for c in str(origin_city or "").split("|") if c.strip()}
+    department_id = origin_port_id = vendor_id = truck_type_id = None   # filtered below, in one place
     if LOCAL_MODE:
         rows = []
         for r in _store["truck_requests"]:
@@ -2695,11 +2702,16 @@ def trip_utilisation(request: Request, final_from: Optional[str] = None, final_t
             (SELECT COUNT(*) FROM scan_unload_items si WHERE si.request_id=tr.id) AS unload_scan_count,
             tr.packaging_type_id, tr.truck_type_id, tr.origin_port_id, tr.department_id, tr.status_id,
             COALESCE(tr.vendor_id, tk.vendor_id) as vendor_id, tr.final_call_datetime, tr.call_datetime,
-            po.name as origin_port_name, d.name as department_name,
+            po.name as origin_port_name, po.city as origin_city, d.name as department_name,
+            tr.destination_port_id, pd.name as destination_port_name, tr.drop_sequence, tr.account_id,
+            a.name as account_name, pt.name as packaging_type_name, tr.international_mawb, tr.domestic_mawb, tr.fid,
             tt.name as truck_type_name, tt.max_capacity_units, v.name as vendor_name
             FROM truck_requests tr
             LEFT JOIN trucks tk ON tr.assigned_truck_id=tk.id
             LEFT JOIN ports po ON tr.origin_port_id=po.id
+            LEFT JOIN ports pd ON tr.destination_port_id=pd.id
+            LEFT JOIN accounts a ON tr.account_id=a.id
+            LEFT JOIN packaging_types pt ON tr.packaging_type_id=pt.id
             LEFT JOIN departments d ON tr.department_id=d.id
             LEFT JOIN truck_types tt ON tr.truck_type_id=tt.id
             LEFT JOIN vendors v ON COALESCE(tr.vendor_id, tk.vendor_id)=v.id
@@ -2718,6 +2730,10 @@ def trip_utilisation(request: Request, final_from: Optional[str] = None, final_t
             r["vendor_id"] = vid
             r["vendor_name"] = next((v["name"] for v in _store["vendors"] if v["id"] == vid), "")
             r["origin_port_name"] = next((p["name"] for p in _store["ports"] if p["id"] == r.get("origin_port_id")), "")
+            r["origin_city"] = next((p.get("city") for p in _store["ports"] if p["id"] == r.get("origin_port_id")), None)
+            r["destination_port_name"] = next((p["name"] for p in _store["ports"] if p["id"] == r.get("destination_port_id")), "")
+            r["account_name"] = next((a["name"] for a in _store["accounts"] if a["id"] == r.get("account_id")), "")
+            r["packaging_type_name"] = next((p["name"] for p in _store["packaging_types"] if p["id"] == r.get("packaging_type_id")), "")
             r["department_name"] = next((d["name"] for d in _store["departments"] if d["id"] == r.get("department_id")), "")
             tt = next((t for t in _store["truck_types"] if t["id"] == r.get("truck_type_id")), None)
             r["truck_type_name"] = tt["name"] if tt else ""
@@ -2728,6 +2744,13 @@ def trip_utilisation(request: Request, final_from: Optional[str] = None, final_t
             mf = next((m for m in _store["manifests"] if m.get("truck_request_id") == r["id"]), None)
             r["mf_count"] = (len(mf.get("ids") or []) if mf.get("ids") is not None else mf.get("id_count")) if mf else None
             r["unload_scan_count"] = sum(1 for x in _store["scan_unload"] if x.get("request_id") == r["id"])
+    # Dropdown filters (several values each)
+    rows = [r for r in rows
+            if (not f_dept or r.get("department_id") in f_dept)
+            and (not f_org or r.get("origin_port_id") in f_org)
+            and (not f_tt or r.get("truck_type_id") in f_tt)
+            and (not f_ven or r.get("vendor_id") in f_ven)
+            and (not f_city or origin_city_key(r.get("origin_city"), r.get("origin_port_id")) in f_city)]
     for r in rows:
         # Revised = the same Revised Qty as the Masterlist (manifest / unloading / typed Qty).
         r["manifest"] = {"id_count": r.get("mf_count") or 0} if r.get("mf_count") is not None else None
@@ -2765,8 +2788,28 @@ def trip_utilisation(request: Request, final_from: Optional[str] = None, final_t
             "request_count": len(members),
             "vendor_name": next((m.get("vendor_name") for m in members if m.get("vendor_name")), ""),
             "origin_port_name": next((m.get("origin_port_name") for m in members if m.get("origin_port_name")), ""),
+            # Origin city (the port's city; a port with no city shows its own name).
+            "origin_city": " / ".join(dict.fromkeys(
+                (str(m.get("origin_city") or "").strip() or m.get("origin_port_name") or "") for m in members)) or "",
+            "origin_city_keys": sorted({origin_city_key(m.get("origin_city"), m.get("origin_port_id")) for m in members}),
+            # Destination ports: requests going to the same port count once.
+            "destination_count": len({m.get("destination_port_id") for m in members if m.get("destination_port_id")}),
             "department_name": next((m.get("department_name") for m in members if m.get("department_name")), ""),
             "truck_type_name": tt_name,
+            # Load details (pop-up on the Trip ID): one line per delivered request, in drop order.
+            "loads": [{"request_number": m.get("request_number"), "trip_id": m.get("trip_id"),
+                       "drop_sequence": m.get("drop_sequence"),
+                       "account_name": m.get("account_name") or "", "department_name": m.get("department_name") or "",
+                       "origin_port_name": m.get("origin_port_name") or "",
+                       "destination_port_name": m.get("destination_port_name") or "",
+                       "packaging_type_name": m.get("packaging_type_name") or "",
+                       "international_mawb": m.get("international_mawb") or "", "domestic_mawb": m.get("domestic_mawb") or "",
+                       "fid": m.get("fid") or "",
+                       "initial_qty": m.get("initial_quantity") if m.get("initial_quantity") is not None else m.get("quantity"),
+                       "revised_qty": m.get("revised_qty"),
+                       "initial_units": round(to_base_units(m.get("initial_quantity") if m.get("initial_quantity") is not None else m.get("quantity"), m.get("packaging_type_id"), cfg), 3),
+                       "revised_units": round(to_base_units(m.get("revised_qty"), m.get("packaging_type_id"), cfg), 3)}
+                      for m in sorted(members, key=lambda x: (x.get("drop_sequence") is None, x.get("drop_sequence") or 0, x.get("id") or 0))],
             "max_capacity_units": cap,
             "initial_units": round(initial_units, 3),
             "revised_units": round(revised_units, 3),

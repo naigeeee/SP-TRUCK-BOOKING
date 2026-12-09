@@ -1377,6 +1377,7 @@
     "/api/trip-utilisation": {
       "get": {
         "summary": "Trip Utilisation",
+        "description": "Delivered trips with their utilisation. Dropdown filters take several values (comma\nseparated); origin_city takes city keys as origin_city_key gives them ('city:manila').",
         "operationId": "trip_utilisation_api_trip_utilisation_get",
         "parameters": [
           {
@@ -1418,7 +1419,7 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "integer"
+                  "type": "string"
                 },
                 {
                   "type": "null"
@@ -1434,7 +1435,7 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "integer"
+                  "type": "string"
                 },
                 {
                   "type": "null"
@@ -1450,7 +1451,7 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "integer"
+                  "type": "string"
                 },
                 {
                   "type": "null"
@@ -1466,13 +1467,29 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "integer"
+                  "type": "string"
                 },
                 {
                   "type": "null"
                 }
               ],
               "title": "Truck Type Id"
+            }
+          },
+          {
+            "name": "origin_city",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Origin City"
             }
           }
         ],
