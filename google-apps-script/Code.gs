@@ -140,8 +140,8 @@ var FIELDS = {
   ],
   "Fuel Surcharge & VAT": [
     ["ID", "id", "int"],
-    ["Fuel Surcharge %", "fuel_surcharge_pct", "pct"],
-    ["VAT %", "vat_pct", "pct"],
+    ["Type", "kind_label"],
+    ["Rate %", "pct", "pct"],
     ["Valid Start Date", "valid_start", "date"],
     ["Valid End Date", "valid_end", "date"],
     ["Updated By", "updated_by"]

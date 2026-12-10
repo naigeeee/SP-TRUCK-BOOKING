@@ -4679,13 +4679,42 @@
     "/api/rate-surcharges": {
       "get": {
         "summary": "List Surcharges",
+        "description": "Fuel Surcharge % periods first, then VAT % periods (kind=fuel|vat for one Type).",
         "operationId": "list_surcharges_api_rate_surcharges_get",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
               }
             }
           }

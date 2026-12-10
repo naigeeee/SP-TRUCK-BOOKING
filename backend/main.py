@@ -10317,32 +10317,77 @@ async def rate_bulk(request: Request, file: UploadFile = File(...), apply: int =
 
 # --- Fuel Surcharge % and VAT % (all vendors, all truck types) -----------------------------
 
-def _surcharge_rows():
+SUR_KINDS = {"fuel": "Fuel Surcharge", "vat": "VAT"}
+
+def _sur_kind(v):
+    t = str(v or "").strip().lower().replace("%", "").strip()
+    if t in ("fuel", "fuel surcharge", "fuel_surcharge"):
+        return "fuel"
+    if t in ("vat", "value added tax"):
+        return "vat"
+    return None
+
+def _surcharge_split_local():
+    """Local store: a period saved before the split (Fuel % and VAT % on one row) becomes a
+    Fuel Surcharge row and a VAT row."""
+    lst = _store.setdefault("rate_surcharges", [])
+    if all(r.get("kind") for r in lst):
+        return lst
+    nid = max((r["id"] for r in lst), default=0)
+    out = []
+    for r in lst:
+        if r.get("kind"):
+            out.append(r)
+            continue
+        out.append(dict(r, kind="fuel", pct=float(r.get("fuel_surcharge_pct") or 0)))
+        nid += 1
+        out.append(dict(r, id=nid, kind="vat", pct=float(r.get("vat_pct") or 0)))
+    _store["rate_surcharges"] = out
+    return out
+
+def _surcharge_rows(kind=None):
+    """Fuel Surcharge periods first, then VAT periods (each latest Valid start date first)."""
     if LOCAL_MODE:
-        rows = [dict(r) for r in _store.setdefault("rate_surcharges", [])]
+        rows = [dict(r) for r in _surcharge_split_local()]
     else:
         try:
             rows = [row2d(r) for r in db_q("SELECT * FROM rate_surcharges ORDER BY valid_start DESC, id DESC")]
         except Exception:   # V56 not applied yet
             rows = []
+    out = []
     for r in rows:
+        k = r.get("kind")
+        if not k:   # V57 not applied yet: a combined period counts as the Fuel Surcharge row
+            k, r["pct"] = "fuel", r.get("fuel_surcharge_pct")
+        r["kind"] = k
+        r["kind_label"] = SUR_KINDS.get(k, k)
+        p = r.get("pct")
+        if p is None:
+            p = r.get("vat_pct") if k == "vat" else r.get("fuel_surcharge_pct")
+        r["pct"] = float(p or 0)
         r["valid_start"] = str(r.get("valid_start") or "")[:10]
         r["valid_end"] = str(r.get("valid_end") or "")[:10] or None
-    return sorted(rows, key=lambda r: (r["valid_start"], r.get("id") or 0), reverse=True)
+        if not kind or k == kind:
+            out.append(r)
+    out.sort(key=lambda r: (r["valid_start"], r.get("id") or 0), reverse=True)
+    return sorted(out, key=lambda r: 0 if r["kind"] == "fuel" else 1)
 
 _SURCHARGE_CACHE = {"at": 0.0, "rows": []}
 
 def surcharge_for(ref_date):
-    """(fuel surcharge %, VAT %) valid on a date (the trip's Arrived pickup date); 0 / 0 when
-    none is set for that date."""
+    """(fuel surcharge %, VAT %) valid on a date (the trip's Arrived pickup date); each is 0
+    when no period of its own Type covers that date."""
     now = time.time()
     if now - _SURCHARGE_CACHE["at"] > 5:
         _SURCHARGE_CACHE["rows"], _SURCHARGE_CACHE["at"] = _surcharge_rows(), now
     d = str(ref_date or "")[:10]
+    got = {}
     for r in _SURCHARGE_CACHE["rows"]:
+        if r["kind"] in got:
+            continue
         if d and r["valid_start"] <= d and (not r["valid_end"] or d <= r["valid_end"]):
-            return float(r.get("fuel_surcharge_pct") or 0), float(r.get("vat_pct") or 0)
-    return 0.0, 0.0
+            got[r["kind"]] = float(r.get("pct") or 0)
+    return got.get("fuel", 0.0), got.get("vat", 0.0)
 
 def _pct_val(v, label):
     if v is None or str(v).strip() == "":
@@ -10355,17 +10400,28 @@ def _pct_val(v, label):
         raise HTTPException(400, f"{label} must be between 0 and 100")
     return round(f, 2)
 
-def _surcharge_clean(body):
+def _surcharge_clean(body, kind=None):
+    k = _sur_kind(body.get("kind")) or kind
+    if not k:
+        if str(body.get("kind") or "").strip():
+            raise HTTPException(400, f"Type '{body.get('kind')}' must be Fuel Surcharge or VAT")
+        raise HTTPException(400, "Type is required (Fuel Surcharge or VAT)")
+    pct = body.get("pct")
+    if pct is None or str(pct).strip() == "":
+        pct = body.get("fuel_surcharge_pct" if k == "fuel" else "vat_pct", pct)
+    pct = _pct_val(pct, SUR_KINDS[k] + " %")
     start = _valid_date(body.get("valid_start"), "Valid start date", required=True)
     end = _valid_date(body.get("valid_end"), "Valid end date")
     if end and end < start:
         raise HTTPException(400, "Valid end date cannot be before the Valid start date")
-    return {"fuel_surcharge_pct": _pct_val(body.get("fuel_surcharge_pct"), "Fuel Surcharge %"),
-            "vat_pct": _pct_val(body.get("vat_pct"), "VAT %"), "valid_start": start, "valid_end": end}
+    return {"kind": k, "pct": pct, "valid_start": start, "valid_end": end}
 
 def _surcharge_overlap(rec, pool, me=None):
+    """Periods of the same Type (Fuel Surcharge / VAT) cannot overlap."""
     for o in pool:
         if me is not None and o.get("id") == me:
+            continue
+        if o.get("kind") != rec["kind"]:
             continue
         if _ranges_overlap(o.get("valid_start"), o.get("valid_end"), rec["valid_start"], rec["valid_end"]):
             return o
@@ -10373,36 +10429,40 @@ def _surcharge_overlap(rec, pool, me=None):
 
 def _surcharge_save(rec, sid=None, who=""):
     _SURCHARGE_CACHE["at"] = 0
+    fuel = rec["pct"] if rec["kind"] == "fuel" else 0
+    vat = rec["pct"] if rec["kind"] == "vat" else 0
     if LOCAL_MODE:
-        lst = _store.setdefault("rate_surcharges", [])
+        lst = _surcharge_split_local()
+        full = dict(rec, fuel_surcharge_pct=fuel, vat_pct=vat)
         if sid:
             for r in lst:
                 if r["id"] == sid:
-                    r.update(rec, updated_by=who, updated_at=nows())
+                    r.update(full, updated_by=who, updated_at=nows())
                     return sid
             raise HTTPException(404, "Not found")
         sid = (max((r["id"] for r in lst), default=0) + 1)
-        lst.append(dict(rec, id=sid, created_by=who, updated_by=who, created_at=nows(), updated_at=nows()))
+        lst.append(dict(full, id=sid, created_by=who, updated_by=who, created_at=nows(), updated_at=nows()))
         return sid
     if sid:
-        db_x("""UPDATE rate_surcharges SET fuel_surcharge_pct=%s, vat_pct=%s, valid_start=%s, valid_end=%s,
-            updated_by=%s, updated_at=%s WHERE id=%s""",
-             (rec["fuel_surcharge_pct"], rec["vat_pct"], rec["valid_start"], rec["valid_end"], who, nows(), sid))
+        db_x("""UPDATE rate_surcharges SET kind=%s, pct=%s, fuel_surcharge_pct=%s, vat_pct=%s, valid_start=%s,
+            valid_end=%s, updated_by=%s, updated_at=%s WHERE id=%s""",
+             (rec["kind"], rec["pct"], fuel, vat, rec["valid_start"], rec["valid_end"], who, nows(), sid))
         return sid
-    return db_i("""INSERT INTO rate_surcharges (fuel_surcharge_pct, vat_pct, valid_start, valid_end, created_by, updated_by,
-        created_at, updated_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s)""",
-        (rec["fuel_surcharge_pct"], rec["vat_pct"], rec["valid_start"], rec["valid_end"], who, who, nows(), nows()))
+    return db_i("""INSERT INTO rate_surcharges (kind, pct, fuel_surcharge_pct, vat_pct, valid_start, valid_end,
+        created_by, updated_by, created_at, updated_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+        (rec["kind"], rec["pct"], fuel, vat, rec["valid_start"], rec["valid_end"], who, who, nows(), nows()))
 
 def _surcharge_overlap_msg(o):
-    return (f"overlaps the period {o.get('valid_start')} to {o.get('valid_end') or 'no end date'} (Fuel Surcharge "
-            f"{o.get('fuel_surcharge_pct')}%, VAT {o.get('vat_pct')}%) - set that period's Valid end date first")
+    return (f"overlaps the {SUR_KINDS.get(o.get('kind'), '')} period {o.get('valid_start')} to "
+            f"{o.get('valid_end') or 'no end date'} ({o.get('pct')}%) - set that period's Valid end date first")
 
 @app.get("/api/rate-surcharges")
-def list_surcharges(request: Request):
+def list_surcharges(request: Request, kind: Optional[str] = None):
+    """Fuel Surcharge % periods first, then VAT % periods (kind=fuel|vat for one Type)."""
     require_page_unlock(request, "rates")
     get_user(request)
     today = datetime.now(_GMT8).strftime("%Y-%m-%d")
-    rows = _surcharge_rows()
+    rows = _surcharge_rows(_sur_kind(kind) if kind else None)
     for r in rows:
         r["current"] = r["valid_start"] <= today and (not r["valid_end"] or today <= r["valid_end"])
         r["historical"] = bool(r["valid_end"] and r["valid_end"] < today)
@@ -10423,9 +10483,10 @@ async def update_surcharge(sid: int, request: Request):
     require_page_unlock(request, "rates")
     u = require_admin(request)
     pool = _surcharge_rows()
-    if not any(r.get("id") == sid for r in pool):
+    cur = next((r for r in pool if r.get("id") == sid), None)
+    if not cur:
         raise HTTPException(404, "Not found")
-    rec = _surcharge_clean(await request.json())
+    rec = _surcharge_clean(await request.json(), cur["kind"])
     o = _surcharge_overlap(rec, pool, sid)
     if o:
         raise HTTPException(400, "This period " + _surcharge_overlap_msg(o))
@@ -10438,30 +10499,30 @@ def delete_surcharge(sid: int, request: Request):
     require_admin(request)
     _SURCHARGE_CACHE["at"] = 0
     if LOCAL_MODE:
-        _store["rate_surcharges"] = [r for r in _store.setdefault("rate_surcharges", []) if r["id"] != sid]
+        _store["rate_surcharges"] = [r for r in _surcharge_split_local() if r["id"] != sid]
     else:
         db_x("DELETE FROM rate_surcharges WHERE id=%s", (sid,))
     return {"ok": True}
 
-SUR_TPL_COLS = [("id", "ID"), ("fuel_surcharge_pct", "Fuel Surcharge %"), ("vat_pct", "VAT %"),
+SUR_TPL_COLS = [("id", "ID"), ("kind", "Type"), ("pct", "Rate %"),
                 ("valid_start", "Valid start date"), ("valid_end", "Valid end date")]
 
 @app.get("/api/rate-surcharges/template")
 def surcharge_template(request: Request):
     require_page_unlock(request, "rates")
     require_admin(request)
-    data = [{"id": r["id"], "fuel_surcharge_pct": float(r.get("fuel_surcharge_pct") or 0), "vat_pct": float(r.get("vat_pct") or 0),
+    data = [{"id": r["id"], "kind": SUR_KINDS[r["kind"]], "pct": float(r.get("pct") or 0),
              "valid_start": r["valid_start"], "valid_end": r["valid_end"]} for r in _surcharge_rows()]
     tips = ["How to fill in the Fuel Surcharge % and VAT % template", "",
-            "1. Each row is a period: Fuel Surcharge % and VAT % for every vendor and every truck type.",
+            "1. Each row is one period of one Type - Fuel Surcharge or VAT (pick it from the list). It applies to every vendor and every truck type.",
             "2. Rows with an ID are existing periods - change a value to edit it. Add a period on a new row with a blank ID.",
-            "3. Valid start date / Valid end date (YYYY-MM-DD) are matched against each trip's Arrived pickup date; leave the end date blank for no end.",
-            "4. Periods cannot overlap: to change the rates from a date, set the current period's Valid end date and add a new row.",
+            "3. Valid start date (YYYY-MM-DD) is required; Valid end date is optional - leave it blank for no end. Both are matched against each trip's Arrived pickup date.",
+            "4. Periods of the same Type cannot overlap: to change a rate from a date, set the current period's Valid end date and add a new row.",
             "5. Fuel Surcharge % is charged on Rate/Trip + Additional drops; VAT % on Rate/Trip + Additional drops + Fuel Surcharge.",
             "6. Upload on Rate Card Management > Fuel Surcharge & VAT > Bulk Upload. Nothing is saved while any row has an error."]
-    out = _xlsx_table("Fuel Surcharge & VAT", SUR_TPL_COLS, {"fuel_surcharge_pct", "vat_pct", "valid_start"}, data,
-                      tips=tips, widths={"id": 8}, number_cols=("fuel_surcharge_pct", "vat_pct"),
-                      date_cols=("valid_start", "valid_end"))
+    out = _xlsx_table("Fuel Surcharge & VAT", SUR_TPL_COLS, {"kind", "pct", "valid_start"}, data,
+                      lists={"kind": list(SUR_KINDS.values())}, tips=tips, widths={"id": 8, "kind": 18},
+                      number_cols=("pct",), date_cols=("valid_start", "valid_end"))
     return _xlsx_response(out, f"fuel_surcharge_vat_{datetime.now(_GMT8).strftime('%Y%m%d')}.xlsx")
 
 @app.post("/api/rate-surcharges/bulk")
@@ -10470,7 +10531,7 @@ async def surcharge_bulk(request: Request, file: UploadFile = File(...), apply: 
     u = require_admin(request)
     content = await _upload_bytes(file)
     colmap, rows = _xlsx_rows(content, SUR_TPL_COLS, {"fuel surcharge & vat"})
-    missing = [lbl for k, lbl in SUR_TPL_COLS if k in ("fuel_surcharge_pct", "vat_pct", "valid_start") and k not in colmap]
+    missing = [lbl for k, lbl in SUR_TPL_COLS if k in ("kind", "pct", "valid_start") and k not in colmap]
     if missing:
         raise HTTPException(400, "Missing column(s): " + ", ".join(missing))
     if not rows:
@@ -10492,13 +10553,15 @@ async def surcharge_bulk(request: Request, file: UploadFile = File(...), apply: 
                 seen.add(sid)
             rec = _surcharge_clean(d)
             cur = existing.get(sid) or {}
+            if sid and cur.get("kind") != rec["kind"]:
+                raise HTTPException(400, f"ID {sid} is a {SUR_KINDS[cur['kind']]} period - its Type cannot change "
+                                         "(clear the ID to add it as a new period)")
             same = sid and all(str(cur.get(k) or "") == str(rec[k] or "") for k in ("valid_start", "valid_end")) and \
-                abs(float(cur.get("fuel_surcharge_pct") or 0) - rec["fuel_surcharge_pct"]) < 0.005 and \
-                abs(float(cur.get("vat_pct") or 0) - rec["vat_pct"]) < 0.005
+                abs(float(cur.get("pct") or 0) - rec["pct"]) < 0.005
             action = "unchanged" if same else ("update" if sid else "create")
             recs.append((ln, sid, rec, action))
-            results.append({"row": ln, "action": action, "id": sid,
-                            "summary": f"Fuel {rec['fuel_surcharge_pct']}% · VAT {rec['vat_pct']}% · {rec['valid_start']} to {rec['valid_end'] or 'no end'}"})
+            results.append({"row": ln, "action": action, "id": sid, "kind": rec["kind"],
+                            "summary": f"{SUR_KINDS[rec['kind']]} {rec['pct']}% · {rec['valid_start']} to {rec['valid_end'] or 'no end'}"})
         except HTTPException as e:
             results.append({"row": ln, "action": "error", "error": str(e.detail)})
     final = dict(existing)
@@ -10512,8 +10575,8 @@ async def surcharge_bulk(request: Request, file: UploadFile = File(...), apply: 
         if o:
             res = next(x for x in results if x["row"] == ln)
             res["action"] = "error"
-            res["error"] = (f"Dates overlap row {str(o['id'])[3:]} of this file" if str(o.get("id")).startswith("row")
-                            else "Dates " + _surcharge_overlap_msg(o))
+            res["error"] = (f"Dates overlap row {str(o['id'])[3:]} of this file ({SUR_KINDS[rec['kind']]})"
+                            if str(o.get("id")).startswith("row") else "Dates " + _surcharge_overlap_msg(o))
     errors = [r for r in results if r["action"] == "error"]
     summary = {"rows": len(results), "create": sum(1 for r in results if r["action"] == "create"),
                "update": sum(1 for r in results if r["action"] == "update"),
