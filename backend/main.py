@@ -9915,6 +9915,7 @@ async def create_rate(request: Request):
         raise HTTPException(400, "This rate " + _overlap_msg(o))
     rid = _rate_save(rec)
     backfill_rate_estimated_costs(rec["vendor_id"], rec["truck_type_id"], rec["origin_city"])
+    refresh_history_costs()
     return _rate_get(rid)
 
 @app.put("/api/vendor-rates/{rid}")
@@ -9934,6 +9935,7 @@ async def update_rate(rid: int, request: Request):
     if (cur.get("vendor_id"), cur.get("truck_type_id"), city_norm(card_origin_city(cur))) != \
             (rec["vendor_id"], rec["truck_type_id"], city_norm(rec["origin_city"])):
         backfill_rate_estimated_costs(cur.get("vendor_id"), cur.get("truck_type_id"), card_origin_city(cur))
+    refresh_history_costs()
     return _rate_get(rid)
 
 @app.delete("/api/vendor-rates/{rid}")
@@ -9945,12 +9947,24 @@ def delete_rate(rid: int, request: Request):
         _store["vendor_rates"] = [r for r in _store["vendor_rates"] if r["id"] != rid]
         if deleted_rate:
             _zero_open_costs(deleted_rate)
+        refresh_history_costs()
         return {"ok": True}
     deleted_rate = _rate_get(rid)
     db_x("UPDATE vendor_rates SET is_active=0 WHERE id=%s", (rid,))
     if deleted_rate:
         _zero_open_costs(deleted_rate)
+    refresh_history_costs()
     return {"ok": True}
+
+def refresh_history_costs():
+    """After a rate card changes: re-price every Delivered / Foul Trip trip (all dates) so the
+    Estimated / Actual Cost saved on its requests follow the updated rates, exactly as Cost
+    Analysis shows them (a trip's Edit Cost still wins). Returns the trips re-priced."""
+    try:
+        return cost_trips("0000-00-00", "9999-12-31")["total_trips"]
+    except Exception as e:
+        print(f"[cost] refresh after rate change failed: {e}")
+        return 0
 
 def convert_rate_cards_to_cities():
     """Rate cards moved from ports to cities (V56). Runs at start-up, idempotent:
@@ -10312,6 +10326,8 @@ async def rate_bulk(request: Request, file: UploadFile = File(...), apply: int =
         touched.add((rec["vendor_id"], rec["truck_type_id"], rec["origin_city"]))
     for v, t, oc in touched:
         backfill_rate_estimated_costs(v, t, oc)
+    if touched:
+        summary["trips_repriced"] = refresh_history_costs()
     summary["applied"] = True
     return summary
 
@@ -10511,9 +10527,12 @@ SUR_TPL_COLS = [("id", "ID"), ("kind", "Type"), ("pct", "Rate %"),
 def surcharge_template(request: Request):
     require_page_unlock(request, "rates")
     require_admin(request)
+    today = datetime.now(_GMT8).strftime("%Y-%m-%d")
     data = [{"id": r["id"], "kind": SUR_KINDS[r["kind"]], "pct": float(r.get("pct") or 0),
-             "valid_start": r["valid_start"], "valid_end": r["valid_end"]} for r in _surcharge_rows()]
+             "valid_start": r["valid_start"], "valid_end": r["valid_end"]}
+            for r in _surcharge_rows() if not (r["valid_end"] and r["valid_end"] < today)]   # no historical periods
     tips = ["How to fill in the Fuel Surcharge % and VAT % template", "",
+            "The template lists the current (and upcoming) periods only; historical periods (Valid end date passed) are left out and stay as they are.", "",
             "1. Each row is one period of one Type - Fuel Surcharge or VAT (pick it from the list). It applies to every vendor and every truck type.",
             "2. Rows with an ID are existing periods - change a value to edit it. Add a period on a new row with a blank ID.",
             "3. Valid start date (YYYY-MM-DD) is required; Valid end date is optional - leave it blank for no end. Both are matched against each trip's Arrived pickup date.",
