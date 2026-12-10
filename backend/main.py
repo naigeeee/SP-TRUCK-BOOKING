@@ -5832,7 +5832,7 @@ async def upload_att(rid: int, request: Request, file: UploadFile = File(...)):
         ctype = _att_content_type(file.content_type)
         fp = await _save_att_bytes(rid, fn, content, ctype)
         aid = nid("attachments")
-        att = {"id": aid, "truck_request_id": rid, "filename": fn, "original_filename": file.filename or "unknown", "file_size": len(content), "file_type": ctype, "storage_path": fp, "uploaded_by": user["email"], "created_at": nows()}
+        att = {"id": aid, "truck_request_id": rid, "filename": fn, "original_filename": file.filename or "unknown", "file_size": len(content), "file_type": ctype, "storage_path": fp, "uploaded_by": user["email"], "source": "manual", "created_at": nows()}
         _store["attachments"].append(att)
         return row2d(att)
     existing = db_q("SELECT * FROM truck_request_attachments WHERE truck_request_id=%s", (rid,))
@@ -5844,8 +5844,8 @@ async def upload_att(rid: int, request: Request, file: UploadFile = File(...)):
     fn = f"{fid}{ext}"
     ctype = _att_content_type(file.content_type)
     fp = await _save_att_bytes(rid, fn, content, ctype)
-    aid = db_i("""INSERT INTO truck_request_attachments (truck_request_id,filename,original_filename,file_size,file_type,storage_path,uploaded_by)
-        VALUES (%s,%s,%s,%s,%s,%s,%s)""", (rid, fn, file.filename or "unknown", len(content), ctype, fp, user["email"]))
+    aid = db_i("""INSERT INTO truck_request_attachments (truck_request_id,filename,original_filename,file_size,file_type,storage_path,uploaded_by,source)
+        VALUES (%s,%s,%s,%s,%s,%s,%s,'manual')""", (rid, fn, file.filename or "unknown", len(content), ctype, fp, user["email"]))
     return db_1("SELECT * FROM truck_request_attachments WHERE id=%s", (aid,))
 
 def _att_for_viewer(aid: int, request: Request):
@@ -8512,7 +8512,7 @@ async def scan_finish(rid: int, request: Request):
         req_body = {}
     remarks = str((req_body or {}).get("unloading_remarks") or "").strip() if isinstance(req_body, dict) else ""
     if len(remarks) > UNLOADING_REMARKS_MAX:
-        raise HTTPException(400, f"Unloading remarks can be at most {UNLOADING_REMARKS_MAX} characters")
+        raise HTTPException(400, f"POD / DO remarks can be at most {UNLOADING_REMARKS_MAX} characters")
     now = nows()
     # Check every drop of the stop first, then finish them all (one tap for the stop).
     plan = []
@@ -9095,6 +9095,9 @@ def _may_close(request, body, key, rows=None):
     return bool(want) and d.get("id") == want
 
 SCAN_PHOTO_STAGES = {"pickup": "Pickup scan", "unload": "Unloading scan", "drop": ""}
+# Where an attachment came from (Masterlist groups them): the scanning app's pickup scan, unloading
+# scan or step c of a drop (POD / DO), or uploaded on the request in the web app (manual).
+ATT_SOURCE_OF_STAGE = {"pickup": "pickup", "unload": "unload", "drop": "pod"}
 
 @app.post("/api/scan/requests/{rid}/photo")
 async def scan_photo(rid: int, request: Request, file: UploadFile = File(...), stage: str = Form("drop")):
@@ -9123,12 +9126,12 @@ async def scan_photo(rid: int, request: Request, file: UploadFile = File(...), s
         att = {"id": nid("attachments"), "truck_request_id": rid, "filename": fn,
                "original_filename": shown_name, "file_size": len(content),
                "file_type": ctype, "storage_path": fp, "uploaded_by": driver.get("username") or "driver",
-               "created_at": nows()}
+               "source": ATT_SOURCE_OF_STAGE[stage], "created_at": nows()}
         _store["attachments"].append(att)
         return row2d(att)
     aid = db_i("""INSERT INTO truck_request_attachments (truck_request_id,filename,original_filename,
-        file_size,file_type,storage_path,uploaded_by) VALUES (%s,%s,%s,%s,%s,%s,%s)""",
-        (rid, fn, shown_name, len(content), ctype, fp, driver.get("username") or "driver"))
+        file_size,file_type,storage_path,uploaded_by,source) VALUES (%s,%s,%s,%s,%s,%s,%s,%s)""",
+        (rid, fn, shown_name, len(content), ctype, fp, driver.get("username") or "driver", ATT_SOURCE_OF_STAGE[stage]))
     return db_1("SELECT * FROM truck_request_attachments WHERE id=%s", (aid,))
 
 def _scan_att_list(rid, driver=None):
@@ -10633,8 +10636,9 @@ def _trip_cost_rows(bases):
 
 @app.put("/api/trips/{base}/cost")
 async def edit_trip_cost(base: str, request: Request):
-    """Edit Cost of a trip: Rate/Trip and Additional drops (PHP) of the trip. A blank value goes
-    back to the rate card. Fuel Surcharge and VAT are worked out on top."""
+    """Edit Cost of a trip: Rate/Trip and Additional drops (PHP) of the trip, and its Foul Trip
+    Cost when it has Foul Trip requests. A blank value goes back to the rate card (Foul Trip:
+    Rate x Foul Trip % x count). Fuel Surcharge and VAT are worked out on top."""
     require_page_unlock(request, "cost")
     u = require_admin(request)
     body = await request.json()
@@ -10642,18 +10646,25 @@ async def edit_trip_cost(base: str, request: Request):
     if not rows:
         raise HTTPException(404, "No Delivered or Foul Trip requests on this trip")
     vals = {}
-    for k, label in (("rate_per_trip", "Rate/Trip"), ("additional_drop_amount", "Additional drops")):
+    for k, label in (("rate_per_trip", "Rate/Trip"), ("additional_drop_amount", "Additional drops"),
+                     ("foul_trip_cost", "Foul Trip Cost")):
         v = body.get(k)
         vals[k] = None if v is None or str(v).strip() == "" else _money(v, label)
+    if "foul_trip_cost" not in body:   # older callers: leave the trip's Foul Trip Cost as it is
+        vals["foul_trip_cost"] = (_trip_cost_row(base) or {}).get("foul_trip_cost")
+    elif vals["foul_trip_cost"] is not None and not any(r.get("status_id") == 7 for r in rows):
+        raise HTTPException(400, "This trip has no Foul Trip request - there is no Foul Trip Cost to edit")
     who, when = (u or {}).get("email", ""), nows()
     if LOCAL_MODE:
         _store.setdefault("trip_costs", {})[base] = {"trip_base": base, "rate_per_trip": vals["rate_per_trip"],
-            "additional_drop_amount": vals["additional_drop_amount"], "updated_by": who, "updated_at": when}
+            "additional_drop_amount": vals["additional_drop_amount"], "foul_trip_cost": vals["foul_trip_cost"],
+            "updated_by": who, "updated_at": when}
     else:
-        db_x("""INSERT INTO trip_costs (trip_base, rate_per_trip, additional_drop_amount, updated_by, updated_at)
-            VALUES (%s,%s,%s,%s,%s) ON DUPLICATE KEY UPDATE rate_per_trip=VALUES(rate_per_trip),
-            additional_drop_amount=VALUES(additional_drop_amount), updated_by=VALUES(updated_by), updated_at=VALUES(updated_at)""",
-             (base, vals["rate_per_trip"], vals["additional_drop_amount"], who, when))
+        db_x("""INSERT INTO trip_costs (trip_base, rate_per_trip, additional_drop_amount, foul_trip_cost, updated_by, updated_at)
+            VALUES (%s,%s,%s,%s,%s,%s) ON DUPLICATE KEY UPDATE rate_per_trip=VALUES(rate_per_trip),
+            additional_drop_amount=VALUES(additional_drop_amount), foul_trip_cost=VALUES(foul_trip_cost),
+            updated_by=VALUES(updated_by), updated_at=VALUES(updated_at)""",
+             (base, vals["rate_per_trip"], vals["additional_drop_amount"], vals["foul_trip_cost"], who, when))
     ids = [r["id"] for r in rows]
     if LOCAL_MODE:
         for x in _store["truck_requests"]:
@@ -10728,7 +10739,10 @@ def _trip_cost(base, members, ov, cache):
     fuel_pct, vat_pct = surcharge_for(trip_date)
     fuel = round((rate_part + add_part) * fuel_pct / 100, 2)
     vat = round((rate_part + add_part + fuel) * vat_pct / 100, 2)
-    foul = round(sum(foul_fuel_costs(p[1], p[2], 7, p[0].get("foul_trip_count"))[0] for p in priced if p[0].get("status_id") == 7), 2)
+    foul_card = round(sum(foul_fuel_costs(p[1], p[2], 7, p[0].get("foul_trip_count"))[0] for p in priced if p[0].get("status_id") == 7), 2)
+    foul_edited = ov.get("foul_trip_cost") is not None and any(p[0].get("status_id") == 7 for p in priced)
+    foul = round(float(ov["foul_trip_cost"]), 2) if foul_edited else foul_card
+    foul_count = sum(_foul_count(p[0].get("foul_trip_count")) for p in priced if p[0].get("status_id") == 7)
     # Each request's Estimated / Actual Cost carries its share (Actual follows the Edit Cost).
     for m, c, share, basis in priced:
         if not c and not ov:
@@ -10776,7 +10790,8 @@ def _trip_cost(base, members, ov, cache):
         "additional_drop_amount_card": round(add_card_part, 2),
         "rate_edited": ov.get("rate_per_trip") is not None, "additional_edited": ov.get("additional_drop_amount") is not None,
         "fuel_surcharge_pct": fuel_pct, "fuel_surcharge_cost": fuel, "vat_pct": vat_pct, "vat_cost": vat,
-        "foul_trip_cost": foul, "total_cost": round(rate_part + add_part + fuel + vat + foul, 2),
+        "foul_trip_cost": foul, "foul_trip_cost_card": foul_card, "foul_edited": foul_edited,
+        "foul_trip_count": foul_count, "total_cost": round(rate_part + add_part + fuel + vat + foul, 2),
         "cost_updated_by": ov.get("updated_by") or next((m.get("cost_updated_by") for m in ms if m.get("cost_updated_by")), None),
         "cost_updated_at": to_gmt8(ov.get("updated_at")) if ov.get("updated_at") else None,
         "requests": [{"id": m.get("id"), "request_number": m.get("request_number"), "trip_id": m.get("trip_id"),
@@ -10837,6 +10852,7 @@ def cost_trips(date_from, date_to, account_id=None, department_id=None, origin_c
         v["pct"] = round(v["trips"] / len(out) * 100, 1) if out else 0
     return {"total_trips": len(out), "delivered_trips": sum(1 for t in out if t["delivered_count"]),
             "foul_trips": sum(1 for t in out if t["foul_count"]),
+            "total_foul_trip_count": sum(t["foul_trip_count"] for t in out),
             "total_requests": sum(t["request_count"] for t in out),
             "total_rate_per_trip": tot("rate_per_trip"), "total_additional_drop": tot("additional_drop_amount"),
             "total_fuel_surcharge_cost": tot("fuel_surcharge_cost"), "total_vat_cost": tot("vat_cost"),
@@ -10995,6 +11011,14 @@ def delete_eval(eid: int, request: Request):
 # ---------------------------------------------------------------------------
 # Cost Summary
 # ---------------------------------------------------------------------------
+
+def _foul_count(v):
+    """Foul Trip Count Confirmation of a request (1 or 2; anything else counts as 1)."""
+    try:
+        n = int(v or 0)
+    except (TypeError, ValueError):
+        n = 0
+    return n if n in (1, 2) else 1
 
 def foul_fuel_costs(rate_match, base, status_id, foul_trip_count):
     """Foul Trip Cost of a request = its share of the trip price (Rate/Trip on drop 1, else

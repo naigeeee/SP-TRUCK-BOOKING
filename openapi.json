@@ -4874,7 +4874,7 @@
     "/api/trips/{base}/cost": {
       "put": {
         "summary": "Edit Trip Cost",
-        "description": "Edit Cost of a trip: Rate/Trip and Additional drops (PHP) of the trip. A blank value goes\nback to the rate card. Fuel Surcharge and VAT are worked out on top.",
+        "description": "Edit Cost of a trip: Rate/Trip and Additional drops (PHP) of the trip, and its Foul Trip\nCost when it has Foul Trip requests. A blank value goes back to the rate card (Foul Trip:\nRate x Foul Trip % x count). Fuel Surcharge and VAT are worked out on top.",
         "operationId": "edit_trip_cost_api_trips__base__cost_put",
         "parameters": [
           {
