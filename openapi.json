@@ -4676,29 +4676,11 @@
         }
       }
     },
-    "/api/rate-surcharges": {
+    "/api/vat-rates": {
       "get": {
-        "summary": "List Surcharges",
-        "description": "Fuel Surcharge % periods first, then VAT % periods (kind=fuel|vat for one Type).",
-        "operationId": "list_surcharges_api_rate_surcharges_get",
-        "parameters": [
-          {
-            "name": "kind",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Kind"
-            }
-          }
-        ],
+        "summary": "List Vat",
+        "description": "VAT % periods (latest Arrived pickup start date first) with the vendors each applies to.",
+        "operationId": "list_vat_api_vat_rates_get",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -4707,22 +4689,12 @@
                 "schema": {}
               }
             }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
           }
         }
       },
       "post": {
-        "summary": "Create Surcharge",
-        "operationId": "create_surcharge_api_rate_surcharges_post",
+        "summary": "Create Vat",
+        "operationId": "create_vat_api_vat_rates_post",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -4735,10 +4707,10 @@
         }
       }
     },
-    "/api/rate-surcharges/{sid}": {
+    "/api/vat-rates/{sid}": {
       "put": {
-        "summary": "Update Surcharge",
-        "operationId": "update_surcharge_api_rate_surcharges__sid__put",
+        "summary": "Update Vat",
+        "operationId": "update_vat_api_vat_rates__sid__put",
         "parameters": [
           {
             "name": "sid",
@@ -4772,8 +4744,8 @@
         }
       },
       "delete": {
-        "summary": "Delete Surcharge",
-        "operationId": "delete_surcharge_api_rate_surcharges__sid__delete",
+        "summary": "Delete Vat",
+        "operationId": "delete_vat_api_vat_rates__sid__delete",
         "parameters": [
           {
             "name": "sid",
@@ -4807,10 +4779,11 @@
         }
       }
     },
-    "/api/rate-surcharges/template": {
+    "/api/vat-rates/template": {
       "get": {
-        "summary": "Surcharge Template",
-        "operationId": "surcharge_template_api_rate_surcharges_template_get",
+        "summary": "Vat Template",
+        "description": "Current and upcoming VAT periods (historical ones are left out).",
+        "operationId": "vat_template_api_vat_rates_template_get",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -4823,10 +4796,10 @@
         }
       }
     },
-    "/api/rate-surcharges/bulk": {
+    "/api/vat-rates/bulk": {
       "post": {
-        "summary": "Surcharge Bulk",
-        "operationId": "surcharge_bulk_api_rate_surcharges_bulk_post",
+        "summary": "Vat Bulk",
+        "operationId": "vat_bulk_api_vat_rates_bulk_post",
         "parameters": [
           {
             "name": "apply",
@@ -4844,7 +4817,199 @@
           "content": {
             "multipart/form-data": {
               "schema": {
-                "$ref": "#/components/schemas/Body_surcharge_bulk_api_rate_surcharges_bulk_post"
+                "$ref": "#/components/schemas/Body_vat_bulk_api_vat_rates_bulk_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/fuel-surcharges": {
+      "get": {
+        "summary": "List Fuel",
+        "description": "Fuel Surcharge table of a vendor: columns = its Origin City -> Destination City pairs, rows =\nArrived pickup start / end date periods, cells = %. Applies to every truck type of the pair.",
+        "operationId": "list_fuel_api_fuel_surcharges_get",
+        "parameters": [
+          {
+            "name": "vendor_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Vendor Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/fuel-surcharges/period": {
+      "put": {
+        "summary": "Save Fuel Period",
+        "description": "Save one row of a vendor's Fuel Surcharge table: {vendor_id, old_start (blank = new row),\nvalid_start, valid_end, values: {pair key: %}} - a blank % removes that pair from the period.",
+        "operationId": "save_fuel_period_api_fuel_surcharges_period_put",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete Fuel Period",
+        "operationId": "delete_fuel_period_api_fuel_surcharges_period_delete",
+        "parameters": [
+          {
+            "name": "vendor_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Vendor Id"
+            }
+          },
+          {
+            "name": "valid_start",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Valid Start"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/fuel-surcharges/template": {
+      "get": {
+        "summary": "Fuel Template",
+        "description": "Wide template like the page: Vendor, Arrived pickup start / end date, then one column per\nOrigin City -> Destination City pair. Current and upcoming periods only.",
+        "operationId": "fuel_template_api_fuel_surcharges_template_get",
+        "parameters": [
+          {
+            "name": "vendor_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vendor Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/fuel-surcharges/bulk": {
+      "post": {
+        "summary": "Fuel Bulk",
+        "operationId": "fuel_bulk_api_fuel_surcharges_bulk_post",
+        "parameters": [
+          {
+            "name": "apply",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 0,
+              "title": "Apply"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_fuel_bulk_api_fuel_surcharges_bulk_post"
               }
             }
           }
@@ -5167,24 +5332,38 @@
     "/api/cost-summary": {
       "get": {
         "summary": "Cost Summary",
-        "description": "Cost Analysis by trip: trips whose Arrived pickup date is in the range (a trip that\nnever arrived: its Foul Trip date). Dropdown filters take several values (cities '|').",
+        "description": "Cost Analysis: one row per truck request with an equal share of its trip's cost, for trips\nwhose Arrived pickup date is in the range (a trip that never arrived: its Foul Trip date).\nids = several Trip IDs / Request #s (commas, spaces or new lines) - then the dates are optional.\nDropdown filters take several values (cities '|').",
         "operationId": "cost_summary_api_cost_summary_get",
         "parameters": [
           {
             "name": "date_from",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": "string",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
               "title": "Date From"
             }
           },
           {
             "name": "date_to",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": "string",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
               "title": "Date To"
             }
           },
@@ -5315,6 +5494,22 @@
               ],
               "title": "Mawb"
             }
+          },
+          {
+            "name": "ids",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ids"
+            }
           }
         ],
         "responses": {
@@ -5372,10 +5567,27 @@
         }
       }
     },
-    "/api/sync/rate-surcharges": {
+    "/api/sync/vat-rates": {
       "get": {
-        "summary": "Sync Rate Surcharges",
-        "operationId": "sync_rate_surcharges_api_sync_rate_surcharges_get",
+        "summary": "Sync Vat Rates",
+        "operationId": "sync_vat_rates_api_sync_vat_rates_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sync/fuel-surcharges": {
+      "get": {
+        "summary": "Sync Fuel Surcharges",
+        "description": "Every vendor's Fuel Surcharge % (one row per vendor, Origin City -> Destination City and period).",
+        "operationId": "sync_fuel_surcharges_api_sync_fuel_surcharges_get",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -5407,7 +5619,7 @@
     "/api/sync/cost": {
       "get": {
         "summary": "Sync Cost",
-        "description": "Cost Analysis sheet: one row per trip (destination cities joined with ' + ').",
+        "description": "Cost Analysis sheet: one row per truck request, with its equal share of the trip's cost.",
         "operationId": "sync_cost_api_sync_cost_get",
         "responses": {
           "200": {
@@ -5994,6 +6206,20 @@
         ],
         "title": "Body_bulk_validate_api_requests_bulk_validate_post"
       },
+      "Body_fuel_bulk_api_fuel_surcharges_bulk_post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "title": "File"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_fuel_bulk_api_fuel_surcharges_bulk_post"
+      },
       "Body_rate_bulk_api_vendor_rates_bulk_post": {
         "properties": {
           "file": {
@@ -6027,20 +6253,6 @@
         ],
         "title": "Body_scan_photo_api_scan_requests__rid__photo_post"
       },
-      "Body_surcharge_bulk_api_rate_surcharges_bulk_post": {
-        "properties": {
-          "file": {
-            "type": "string",
-            "format": "binary",
-            "title": "File"
-          }
-        },
-        "type": "object",
-        "required": [
-          "file"
-        ],
-        "title": "Body_surcharge_bulk_api_rate_surcharges_bulk_post"
-      },
       "Body_upload_att_api_requests__rid__attachments_post": {
         "properties": {
           "file": {
@@ -6068,6 +6280,20 @@
           "file"
         ],
         "title": "Body_upload_manifest_api_requests__rid__manifest_post"
+      },
+      "Body_vat_bulk_api_vat_rates_bulk_post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "title": "File"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_vat_bulk_api_vat_rates_bulk_post"
       },
       "HTTPValidationError": {
         "properties": {

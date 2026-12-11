@@ -506,16 +506,20 @@ body.scan-mode .layout{display:none}
 
 <!-- Rates -->
 <section class="pg" id="pg-rates">
-<div class="pg-hdr"><h1><i class="fas fa-dollar-sign" style="color:var(--ok)"></i> Rate Card Management</h1><div class="acts" id="rateActs"><button class="btn btn-o btn-sm" onclick="rateTemplate()" title="Download the current rates (grouped as shown) as an Excel template"><i class="fas fa-download"></i> Download Template</button> <button class="btn btn-o btn-sm" onclick="rateBulkOpen()"><i class="fas fa-file-upload"></i> Bulk Upload</button> <button class="btn btn-p" onclick="showRateModal()"><i class="fas fa-plus"></i> Add Rate</button></div><div class="acts" id="surActs" style="display:none"><button class="btn btn-o btn-sm" onclick="surTemplate()" title="Download the current (and upcoming) Fuel Surcharge and VAT periods as an Excel template - historical periods are left out"><i class="fas fa-download"></i> Download Template</button> <button class="btn btn-o btn-sm" onclick="surBulkOpen()"><i class="fas fa-file-upload"></i> Bulk Upload</button></div></div>
-<div class="tabs" id="rateTabs"><button class="tab on" data-t="cards" onclick="rateTab('cards')"><i class="fas fa-file-invoice-dollar"></i> Rate Cards</button><button class="tab" data-t="sur" onclick="rateTab('sur')"><i class="fas fa-gas-pump"></i> Fuel Surcharge &amp; VAT</button></div>
+<div class="pg-hdr"><h1><i class="fas fa-dollar-sign" style="color:var(--ok)"></i> Rate Card Management</h1><div class="acts" id="rateActs"><button class="btn btn-o btn-sm" onclick="rateTemplate()" title="Download the current rates (grouped as shown) as an Excel template"><i class="fas fa-download"></i> Download Template</button> <button class="btn btn-o btn-sm" onclick="rateBulkOpen()"><i class="fas fa-file-upload"></i> Bulk Upload</button> <button class="btn btn-p" onclick="showRateModal()"><i class="fas fa-plus"></i> Add Rate</button></div><div class="acts" id="fuelActs" style="display:none"><label style="font-size:12px;color:var(--muted);display:flex;align-items:center;gap:4px" title="Tick to download every vendor in one file"><input type="checkbox" id="fuelTplAll"> All vendors</label> <button class="btn btn-o btn-sm" onclick="fuelTemplate()" title="Download the current (and upcoming) Fuel Surcharge periods as an Excel template - historical periods are left out"><i class="fas fa-download"></i> Download Template</button> <button class="btn btn-o btn-sm" onclick="fuelBulkOpen()"><i class="fas fa-file-upload"></i> Bulk Upload</button> <button class="btn btn-p" onclick="fuelAddRow()"><i class="fas fa-plus"></i> Add Period</button></div><div class="acts" id="vatActs" style="display:none"><button class="btn btn-o btn-sm" onclick="vatTemplate()" title="Download the current (and upcoming) VAT periods as an Excel template - historical periods are left out"><i class="fas fa-download"></i> Download Template</button> <button class="btn btn-o btn-sm" onclick="vatBulkOpen()"><i class="fas fa-file-upload"></i> Bulk Upload</button> <button class="btn btn-p" onclick="vatAddRow()"><i class="fas fa-plus"></i> Add VAT Period</button></div></div>
+<div class="tabs" id="rateTabs"><button class="tab on" data-t="cards" onclick="rateTab('cards')"><i class="fas fa-file-invoice-dollar"></i> Rate Cards</button><button class="tab" data-t="fuel" onclick="rateTab('fuel')"><i class="fas fa-gas-pump"></i> Fuel Surcharge</button><button class="tab" data-t="vat" onclick="rateTab('vat')"><i class="fas fa-receipt"></i> VAT</button></div>
 <div id="rateCardsTab">
 <div class="fb" style="flex-wrap:wrap;gap:8px;align-items:flex-end"><input type="text" class="s-input" id="rSrch" placeholder="Search vendor..." oninput="rateFilterChanged()" style="width:200px"><div class="fg2"><label>Origin City</label><select class="f-input" id="rOrg" onchange="loadRates()"></select></div><div class="fg2"><label>Destination City</label><select class="f-input" id="rDst" onchange="loadRates()"></select></div><div class="fg2"><label>Truck Type</label><select class="f-input" id="rTT" onchange="loadRates()"></select></div><div class="fg2"><label>Group by</label><select class="f-input" id="rGroup" onchange="rateGroupChanged()"><option value="vendor">Vendor</option><option value="truck_type">Truck Type</option><option value="origin_city">Origin City</option></select></div></div>
 <div class="card"><div class="card-b"><div class="tw"><table><thead><tr><th>Vendor</th><th>Truck Type</th><th>Origin City</th><th>Destination City</th><th>Rate/Trip (PHP)</th><th>Additional Drop Rate (PHP)</th><th>Foul Trip %</th><th>Valid Start Date</th><th>Valid End Date</th><th>Remark</th><th>Actions</th></tr></thead><tbody id="rTbl"></tbody></table></div></div></div>
 </div>
-<div id="rateSurTab" style="display:none">
-<div style="font-size:13px;color:var(--muted);margin-bottom:12px"><i class="fas fa-info-circle"></i> Fuel Surcharge % and VAT % apply to <strong>every vendor and every truck type</strong>, each with its own periods. A period is matched against each trip&rsquo;s <strong>Arrived pickup date</strong>; <strong>Valid start date</strong> is required, Valid end date is optional (blank = no end). Periods of the same type cannot overlap.</div>
-<div class="card sur-grp" data-kind="fuel" style="margin-bottom:16px"><div class="card-h" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 16px;border-bottom:1px solid var(--border)"><div><h3 style="margin:0;font-size:15px"><i class="fas fa-gas-pump" style="color:#F59E0B"></i> Fuel Surcharge</h3><div style="font-size:12px;color:var(--muted);margin-top:2px">Charged on Rate/Trip + Additional drops</div></div><button class="btn btn-p btn-sm sur-add" onclick="surAddRow('fuel')"><i class="fas fa-plus"></i> Add Fuel Surcharge Period</button></div><div class="card-b"><div class="tw"><table><thead><tr><th>Fuel Surcharge %</th><th>Valid Start Date <span style="color:#DC2626">*</span></th><th>Valid End Date <span style="font-weight:400;text-transform:none;color:var(--muted)">(optional)</span></th><th>Status</th><th>Updated By</th><th>Actions</th></tr></thead><tbody id="surFuelTbl" class="sur-tbody" data-kind="fuel"></tbody></table></div></div></div>
-<div class="card sur-grp" data-kind="vat" style="margin-bottom:16px"><div class="card-h" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 16px;border-bottom:1px solid var(--border)"><div><h3 style="margin:0;font-size:15px"><i class="fas fa-receipt" style="color:#6366F1"></i> VAT</h3><div style="font-size:12px;color:var(--muted);margin-top:2px">Charged on Rate/Trip + Additional drops + Fuel Surcharge</div></div><button class="btn btn-p btn-sm sur-add" onclick="surAddRow('vat')"><i class="fas fa-plus"></i> Add VAT Period</button></div><div class="card-b"><div class="tw"><table><thead><tr><th>VAT %</th><th>Valid Start Date <span style="color:#DC2626">*</span></th><th>Valid End Date <span style="font-weight:400;text-transform:none;color:var(--muted)">(optional)</span></th><th>Status</th><th>Updated By</th><th>Actions</th></tr></thead><tbody id="surVatTbl" class="sur-tbody" data-kind="vat"></tbody></table></div></div></div>
+<div id="rateFuelTab" style="display:none">
+<div class="fb" style="flex-wrap:wrap;gap:8px;align-items:flex-end"><div class="fg2"><label>View vendor</label><select class="f-input" id="fuelVendor" onchange="fuelVendorChanged()" style="min-width:220px"></select></div></div>
+<div style="font-size:13px;color:var(--muted);margin-bottom:12px"><i class="fas fa-info-circle"></i> Fuel Surcharge % per <strong>Origin City &rarr; Destination City</strong> route of the vendor&rsquo;s rate cards (columns), by period (rows). A % applies to <strong>every truck type</strong> of that route. Periods are matched on each trip&rsquo;s <strong>Arrived pickup date</strong>: Arrived Pickup Start Date is required, End Date is optional (blank = no end). Fuel Surcharge is charged on Rate/Trip + Additional drops.</div>
+<div class="card"><div class="card-b"><div class="tw" style="overflow:auto"><table id="fuelTbl"></table></div></div></div>
+</div>
+<div id="rateVatTab" style="display:none">
+<div style="font-size:13px;color:var(--muted);margin-bottom:12px"><i class="fas fa-info-circle"></i> VAT % by period for the <strong>vendors</strong> ticked on it. Periods are matched on each trip&rsquo;s <strong>Arrived pickup date</strong>: Arrived Pickup Start Date is required, End Date is optional (blank = no end). A vendor cannot be on two VAT periods that overlap. VAT is charged on Rate/Trip + Additional drops + Fuel Surcharge.</div>
+<div class="card"><div class="card-b"><div class="tw" style="overflow:visible"><table><thead><tr><th>VAT %</th><th>Vendors</th><th>Arrived Pickup Start Date <span style="color:#DC2626">*</span></th><th>Arrived Pickup End Date <span style="font-weight:400;text-transform:none;color:var(--muted)">(optional)</span></th><th>Status</th><th>Last Updated</th><th>Actions</th></tr></thead><tbody id="vatTbl"></tbody></table></div></div></div>
 </div>
 </section>
 
@@ -532,14 +536,14 @@ body.scan-mode .layout{display:none}
 <section class="pg" id="pg-cost">
 <div class="pg-hdr"><h1><i class="fas fa-chart-pie" style="color:var(--info)"></i> Cost Analysis</h1><div class="acts"><button class="btn btn-o btn-sm" onclick="exportCostCSV()"><i class="fas fa-download"></i> Export CSV</button></div></div>
 <div class="card" style="margin-bottom:20px"><div class="card-h"><h3><i class="fas fa-filter"></i> Filters</h3></div><div class="card-b">
-<div class="fr3"><div class="fg"><label class="fl">Arrived Pickup From *<i class="fas fa-circle-info" style="color:var(--muted);margin-left:4px" title="The trip's Arrived pickup date (a Foul Trip that never arrived: its Foul Trip date)"></i></label><input type="date" class="fi" id="cFrom" required></div><div class="fg"><label class="fl">Arrived Pickup To *</label><input type="date" class="fi" id="cTo" required></div><div class="fg"><label class="fl">Account</label><select class="fs" id="cAcct"></select></div></div>
+<div class="fr3"><div class="fg"><label class="fl">Arrived Pickup From *<i class="fas fa-circle-info" style="color:var(--muted);margin-left:4px" title="The trip's Arrived pickup date (a Foul Trip that never arrived: its Foul Trip date). Optional when you search by Trip ID / Request #."></i></label><input type="date" class="fi" id="cFrom" required></div><div class="fg"><label class="fl">Arrived Pickup To *</label><input type="date" class="fi" id="cTo" required></div><div class="fg"><label class="fl">Account</label><select class="fs" id="cAcct"></select></div></div>
 <div class="fr3"><div class="fg"><label class="fl">Department</label><select class="fs" id="cDept"></select></div><div class="fg"><label class="fl">Origin City</label><select class="fs" id="cOrg"></select></div><div class="fg"><label class="fl">Destination City</label><select class="fs" id="cDst"></select></div></div>
 <div class="fr3"><div class="fg"><label class="fl">Vendor</label><select class="fs" id="cVendor"></select></div><div class="fg"><label class="fl">Truck Type</label><select class="fs" id="cTT"></select></div><div class="fg"><label class="fl">Status</label><select class="fs" id="cStatus"></select></div></div>
-<div class="fr3"><div class="fg"><label class="fl">MAWB</label><input type="text" class="fi" id="cMawb" placeholder="Int / Dom MAWB..."></div><div class="fg"></div><div class="fg" style="display:flex;justify-content:flex-end;align-items:flex-end"><button class="btn btn-p" onclick="loadCost()"><i class="fas fa-search"></i> Generate Report</button></div></div>
+<div class="fr3"><div class="fg"><label class="fl">MAWB</label><input type="text" class="fi" id="cMawb" placeholder="Int / Dom MAWB..."></div><div class="fg"><label class="fl">Trip ID / Request # <i class="fas fa-circle-info" style="color:var(--muted);margin-left:4px" title="Several at once: separate them with commas, spaces or new lines. When filled, the Arrived Pickup dates are optional."></i></label><textarea class="fi" id="cIds" rows="2" placeholder="e.g. ABC-00001, REQ-20261207-001 (several: comma, space or new line)" style="resize:vertical;min-height:40px"></textarea></div><div class="fg" style="display:flex;justify-content:flex-end;align-items:flex-end"><button class="btn btn-p" onclick="loadCost()"><i class="fas fa-search"></i> Generate Report</button></div></div>
 </div></div>
 <div id="costRes" style="display:none"><div class="stats" id="cStats"></div>
 <div id="cVHdr" style="display:none"><div class="card" style="margin-top:20px"><div class="card-h"><h3><i class="fas fa-handshake"></i> Vendor Share of Trips</h3></div><div class="card-b"><div class="stats" id="cVStats"></div></div></div></div>
-<div class="card"><div class="card-h"><h3><i class="fas fa-table"></i> Detailed Breakdown (by trip)</h3><span id="cCnt" style="font-size:12.5px;color:var(--muted)"></span></div><div class="card-b"><div class="tw" style="max-height:calc(100vh - 260px);overflow:auto"><table><thead><tr><th style="cursor:pointer" onclick="sortCost('trip_id')">Trip ID <i class="fas fa-sort"></i></th><th>Actions</th><th style="cursor:pointer" onclick="sortCost('trip_date')">Arrived Pickup Date <i class="fas fa-sort"></i></th><th style="cursor:pointer" onclick="sortCost('status_name')">Status <i class="fas fa-sort"></i></th><th style="cursor:pointer" onclick="sortCost('vendor_name')">Vendor <i class="fas fa-sort"></i></th><th style="cursor:pointer" onclick="sortCost('truck_type_name')">Truck Type <i class="fas fa-sort"></i></th><th style="cursor:pointer" onclick="sortCost('origin_city')">Origin City <i class="fas fa-sort"></i></th><th style="cursor:pointer" onclick="sortCost('destination_city')">Destination City <i class="fas fa-sort"></i></th><th style="cursor:pointer" onclick="sortCost('destination_port_count')">Destination Ports <i class="fas fa-sort"></i></th><th style="cursor:pointer" onclick="sortCost('request_count')">Requests <i class="fas fa-sort"></i></th><th>Account</th><th>Department</th><th style="cursor:pointer" onclick="sortCost('rate_per_trip')">Rate/Trip <i class="fas fa-sort"></i></th><th style="cursor:pointer" onclick="sortCost('additional_drop_amount')">Additional Drops <i class="fas fa-sort"></i></th><th style="cursor:pointer" onclick="sortCost('fuel_surcharge_cost')">Fuel Surcharge <i class="fas fa-sort"></i></th><th style="cursor:pointer" onclick="sortCost('vat_cost')">VAT <i class="fas fa-sort"></i></th><th style="cursor:pointer" onclick="sortCost('foul_trip_count')">Foul Trip Count <i class="fas fa-sort"></i></th><th style="cursor:pointer" onclick="sortCost('foul_trip_cost')">Foul Trip Cost <i class="fas fa-sort"></i></th><th style="cursor:pointer" onclick="sortCost('total_cost')">Total Cost <i class="fas fa-sort"></i></th><th>Updated By</th><th>Updated At</th></tr></thead><tbody id="cTbl"></tbody></table></div></div></div>
+<div class="card"><div class="card-h"><h3><i class="fas fa-table"></i> Detailed Breakdown (by request)</h3><span id="cCnt" style="font-size:12.5px;color:var(--muted)"></span></div><div class="card-b"><div class="tw" style="max-height:calc(100vh - 260px);overflow:auto"><table><thead><tr><th style="cursor:pointer" onclick="sortCost('trip_id')">Trip ID <i class="fas fa-sort"></i></th><th>Actions</th><th style="cursor:pointer" onclick="sortCost('request_trip_id')">Trip ID (Drop) <i class="fas fa-sort"></i></th><th style="cursor:pointer" onclick="sortCost('request_number')">Request # <i class="fas fa-sort"></i></th><th style="cursor:pointer" onclick="sortCost('trip_date')">Arrived Pickup Date <i class="fas fa-sort"></i></th><th style="cursor:pointer" onclick="sortCost('status_name')">Status <i class="fas fa-sort"></i></th><th style="cursor:pointer" onclick="sortCost('vendor_name')">Vendor <i class="fas fa-sort"></i></th><th style="cursor:pointer" onclick="sortCost('truck_type_name')">Truck Type <i class="fas fa-sort"></i></th><th style="cursor:pointer" onclick="sortCost('origin_city')">Origin City <i class="fas fa-sort"></i></th><th style="cursor:pointer" onclick="sortCost('origin_port_name')">Origin Port <i class="fas fa-sort"></i></th><th style="cursor:pointer" onclick="sortCost('destination_city')">Destination City <i class="fas fa-sort"></i></th><th style="cursor:pointer" onclick="sortCost('destination_port_name')">Destination Port <i class="fas fa-sort"></i></th><th style="cursor:pointer" onclick="sortCost('fid')">FID <i class="fas fa-sort"></i></th><th style="cursor:pointer" onclick="sortCost('international_mawb')">International MAWB <i class="fas fa-sort"></i></th><th style="cursor:pointer" onclick="sortCost('domestic_mawb')">Domestic MAWB <i class="fas fa-sort"></i></th><th style="cursor:pointer" onclick="sortCost('quantity')">Revised Qty <i class="fas fa-sort"></i></th><th style="cursor:pointer" onclick="sortCost('account_name')">Account <i class="fas fa-sort"></i></th><th style="cursor:pointer" onclick="sortCost('department_name')">Department <i class="fas fa-sort"></i></th><th style="cursor:pointer" onclick="sortCost('rate_per_trip')">Rate/Trip <i class="fas fa-sort"></i></th><th style="cursor:pointer" onclick="sortCost('additional_drop_amount')">Additional Drops <i class="fas fa-sort"></i></th><th style="cursor:pointer" onclick="sortCost('fuel_surcharge_cost')">Fuel Surcharge <i class="fas fa-sort"></i></th><th style="cursor:pointer" onclick="sortCost('vat_cost')">VAT <i class="fas fa-sort"></i></th><th style="cursor:pointer" onclick="sortCost('foul_trip_count')">Foul Trip Count <i class="fas fa-sort"></i></th><th style="cursor:pointer" onclick="sortCost('foul_trip_cost')">Foul Trip Cost <i class="fas fa-sort"></i></th><th style="cursor:pointer" onclick="sortCost('total_cost')">Total Cost <i class="fas fa-sort"></i></th><th>Updated By</th><th>Updated At</th></tr></thead><tbody id="cTbl"></tbody></table></div></div></div>
 </div>
 </section>
 
@@ -714,7 +718,7 @@ body.scan-mode .layout{display:none}
 <div class="card" style="margin-bottom:16px;scroll-margin-top:90px" data-gid="g-rates">
 <div class="card-h"><h3><i class="fas fa-dollar-sign"></i> 10. Rate Card Management</h3><a href="javascript:void(0)" onclick="return guideJump(this,'top')" style="font-size:12px;color:var(--muted);text-decoration:none"><i class="fas fa-arrow-up"></i> Top</a></div>
 <div class="card-b">
-<ol class="guide-steps"><li><strong>Rate Cards</strong> tab &mdash; one rate per vendor, truck type, <strong>Origin City</strong> and <strong>Destination City</strong> (a port with no city counts as its own name). Click <strong>Add Rate</strong>: vendor, truck type, origin city, destination city, <strong>Rate/Trip</strong>, <strong>Additional Drop Rate</strong>, Foul Trip %, <strong>Valid Start Date</strong> and optional <strong>Valid End Date</strong>.</li><li>How a trip is priced: the card of the trip&rsquo;s vendor, truck type, origin city and <strong>drop 1&rsquo;s destination city</strong> gives <strong>Rate/Trip</strong> once. Every further destination <strong>port</strong> of the trip (same city or not) adds the <strong>Additional Drop Rate</strong>; requests going to a port already on the trip add nothing.</li><li><strong>Valid Start / End Date</strong> are matched against the trip&rsquo;s <strong>Arrived pickup date</strong> (before the driver arrives: its Final Call, else Initial Call date). Cards of the same vendor, truck type, origin city and destination city cannot overlap in dates.</li><li><strong>Group by</strong> Vendor, Truck Type or Origin City. Current and Historical rates are listed apart; the Remark column marks the cheapest vendor per route and truck type.</li><li><strong>Download Template</strong> gives every <strong>current</strong> rate (with the filters, sorted by the group view) in Excel, with drop-down lists for Vendor, Truck Type, Origin City and Destination City. Change rows (they keep their Rate ID) or add rows (blank Rate ID), then <strong>Bulk Upload</strong>: every row is checked and listed first, and <strong>Save changes</strong> saves them only when no row has an error.</li><li><strong>Fuel Surcharge &amp; VAT</strong> tab &mdash; two groups for <strong>all vendors and truck types</strong>: <strong>Fuel Surcharge</strong> on top and <strong>VAT</strong> below, each with its own periods (matched on the Arrived pickup date; <strong>Valid Start Date</strong> is required, Valid End Date is optional; periods of the same type cannot overlap). Click <strong>Add Fuel Surcharge Period</strong> or <strong>Add VAT Period</strong> to type a new row on the page, or use Download Template (current and upcoming periods only &mdash; historical periods are left out) / Bulk Upload (one row per period with its Type). Fuel Surcharge is charged on Rate/Trip + Additional drops; VAT on Rate/Trip + Additional drops + Fuel Surcharge.</li></ol>
+<ol class="guide-steps"><li><strong>Rate Cards</strong> tab &mdash; one rate per vendor, truck type, <strong>Origin City</strong> and <strong>Destination City</strong> (a port with no city counts as its own name). Click <strong>Add Rate</strong>: vendor, truck type, origin city, destination city, <strong>Rate/Trip</strong>, <strong>Additional Drop Rate</strong>, Foul Trip %, <strong>Valid Start Date</strong> and optional <strong>Valid End Date</strong>.</li><li>How a trip is priced: the card of the trip&rsquo;s vendor, truck type, origin city and <strong>drop 1&rsquo;s destination city</strong> gives <strong>Rate/Trip</strong> once. Every further destination <strong>port</strong> of the trip (same city or not) adds the <strong>Additional Drop Rate</strong>; requests going to a port already on the trip add nothing.</li><li><strong>Valid Start / End Date</strong> are matched against the trip&rsquo;s <strong>Arrived pickup date</strong> (before the driver arrives: its Final Call, else Initial Call date). Cards of the same vendor, truck type, origin city and destination city cannot overlap in dates.</li><li><strong>Group by</strong> Vendor, Truck Type or Origin City. Current and Historical rates are listed apart; the Remark column marks the cheapest vendor per route and truck type.</li><li><strong>Download Template</strong> gives every <strong>current</strong> rate (with the filters, sorted by the group view) in Excel, with drop-down lists for Vendor, Truck Type, Origin City and Destination City. Change rows (they keep their Rate ID) or add rows (blank Rate ID), then <strong>Bulk Upload</strong>: every row is checked and listed first, and <strong>Save changes</strong> saves them only when no row has an error.</li><li><strong>Fuel Surcharge</strong> tab &mdash; choose the vendor in <strong>View vendor</strong>. The columns are that vendor&rsquo;s <strong>Origin City &rarr; Destination City</strong> routes from its rate cards; each row is a period (<strong>Arrived Pickup Start Date</strong> required, Arrived Pickup End Date optional). Type the % per route &mdash; it applies to <strong>every truck type</strong> of the route. Each row shows when it was last updated and by whom. Click <strong>Add Period</strong> to type a new row, or use Download Template (this vendor, or tick <em>All vendors</em>; current and upcoming periods only) / Bulk Upload. Fuel Surcharge is charged on Rate/Trip + Additional drops.</li><li><strong>VAT</strong> tab &mdash; each VAT period has its <strong>VAT %</strong>, the <strong>Vendors</strong> it applies to (tick several in the drop-down, or Select all), and the Arrived Pickup Start Date (required) / End Date (optional). A vendor cannot be on two VAT periods that overlap. Click <strong>Add VAT Period</strong>, or use Download Template / Bulk Upload (vendor names separated by commas, or ALL). VAT is charged on Rate/Trip + Additional drops + Fuel Surcharge.</li></ol>
 <div class="guide-warn"><i class="fas fa-triangle-exclamation"></i> Asks for the page password when one is set (topic 18).</div>
 </div></div>
 <div class="card" style="margin-bottom:16px;scroll-margin-top:90px" data-gid="g-eval">
@@ -727,7 +731,7 @@ body.scan-mode .layout{display:none}
 <div class="card" style="margin-bottom:16px;scroll-margin-top:90px" data-gid="g-cost">
 <div class="card-h"><h3><i class="fas fa-chart-pie"></i> 12. Cost Analysis</h3><a href="javascript:void(0)" onclick="return guideJump(this,'top')" style="font-size:12px;color:var(--muted);text-decoration:none"><i class="fas fa-arrow-up"></i> Top</a></div>
 <div class="card-b">
-<ol class="guide-steps"><li>Choose the <strong>Arrived Pickup From / To</strong> dates (required) and any other filters &mdash; Account, Department, Origin City, Destination City, Vendor, Truck Type, Status (each lets you tick several options) and MAWB &mdash; then click <strong>Generate Report</strong>. A Foul Trip that never arrived at pickup counts by its Foul Trip date.</li><li>The breakdown has <strong>one row per trip</strong> (Delivered and approved Foul Trip requests). A trip going to more than one destination city lists each city and is marked <em>N destination cities</em>. Click a <strong>Trip ID</strong> to see its truck requests.</li><li>Trip cost = <strong>Rate/Trip</strong> + <strong>Additional Drops</strong> (Additional Drop Rate &times; each further destination port) from Rate Card Management, + <strong>Fuel Surcharge</strong> (% of Rate/Trip + Additional Drops) + <strong>VAT</strong> (% of Rate/Trip + Additional Drops + Fuel Surcharge), using the Fuel Surcharge &amp; VAT valid on the Arrived pickup date. Foul Trip requests add their <strong>Foul Trip Cost</strong> (rate &times; Foul Trip % &times; count of 1 or 2).</li><li>Costs always follow the <strong>latest Rate Card Management</strong>: change a rate card (or Fuel Surcharge / VAT) and every trip it covers &mdash; past trips included &mdash; is priced again; coming back to Cost Analysis refreshes the report with the same filters. A past trip uses the rate card valid on its Arrived pickup date, so to price past trips a card&rsquo;s Valid Start Date must be on or before those dates.</li><li>Admins: <i class="fas fa-edit"></i> <strong>Edit Cost</strong> on a trip changes its Rate/Trip and Additional Drops (blank = rate card); Fuel Surcharge and VAT are worked out on top.</li><li><strong>Export CSV</strong> downloads the table as shown.</li></ol>
+<ol class="guide-steps"><li>Choose the <strong>Arrived Pickup From / To</strong> dates and any other filters &mdash; Account, Department, Origin City, Destination City, Vendor, Truck Type, Status (each lets you tick several options) and MAWB &mdash; then click <strong>Generate Report</strong>. To find particular trips or requests, type several <strong>Trip IDs / Request #s</strong> at once in the search box (separated by commas, spaces or new lines) &mdash; the dates are then optional. A Foul Trip that never arrived at pickup counts by its Foul Trip date.</li><li>The breakdown has <strong>one row per truck request</strong>: Trip ID, the request&rsquo;s own Trip ID with its drop letter (e.g. ABC-00001-A, ABC-00001-B), Request #, Origin City / Port, Destination City / Port, FID, International / Domestic MAWB and Revised Qty. The trip&rsquo;s cost is <strong>split equally</strong> over its requests (shown as 1/N of trip). Click a <strong>Trip ID</strong> to see all its truck requests.</li><li>Trip cost = <strong>Rate/Trip</strong> + <strong>Additional Drops</strong> (Additional Drop Rate &times; each further destination port) from Rate Card Management, + <strong>Fuel Surcharge</strong> (% of Rate/Trip + Additional Drops) + <strong>VAT</strong> (% of Rate/Trip + Additional Drops + Fuel Surcharge), using the trip vendor&rsquo;s Fuel Surcharge (for the route of its rate card) and VAT valid on the Arrived pickup date. Foul Trip requests add their <strong>Foul Trip Cost</strong> (rate &times; Foul Trip % &times; count of 1 or 2).</li><li>Costs always follow the <strong>latest Rate Card Management</strong>: change a rate card (or Fuel Surcharge / VAT) and every trip it covers &mdash; past trips included &mdash; is priced again; coming back to Cost Analysis refreshes the report with the same filters. A past trip uses the rate card valid on its Arrived pickup date, so to price past trips a card&rsquo;s Valid Start Date must be on or before those dates.</li><li>Admins: <i class="fas fa-edit"></i> <strong>Edit Cost</strong> (on any of its rows) edits the <strong>whole trip</strong> (e.g. ABC-00001, not ABC-00001-A) and changes its Rate/Trip and Additional Drops (blank = rate card); Fuel Surcharge and VAT are worked out on top.</li><li><strong>Export CSV</strong> downloads the table as shown.</li></ol>
 <div class="guide-warn"><i class="fas fa-triangle-exclamation"></i> Asks for the page password when one is set (topic 18).</div>
 </div></div>
 <div class="card" style="margin-bottom:16px;scroll-margin-top:90px" data-gid="g-foul">
@@ -1075,7 +1079,7 @@ var ADMIN_TOOL_PAGES=['page-security','storage-usage','chat-alerts','drive-backu
 
 // ---- Protected pages (common page password) ---------------------------------
 let pageLock={enabled:false,applies:[],pages:{}},pageTokens={};
-const PAGE_API={fleet:/^\/api\/(driver-accounts|trucks)(\/|\?|$)/,rates:/^\/api\/(vendor-rates|rate-surcharges|rate-cities)/,cost:/^\/api\/(cost-summary|trips\/[^\/]+\/cost)/,'trip-utilisation':/^\/api\/trip-utilisation/,evaluation:/^\/api\/vendor-evaluations/};
+const PAGE_API={fleet:/^\/api\/(driver-accounts|trucks)(\/|\?|$)/,rates:/^\/api\/(vendor-rates|rate-surcharges|rate-cities|fuel-surcharges|vat-rates)/,cost:/^\/api\/(cost-summary|trips\/[^\/]+\/cost)/,'trip-utilisation':/^\/api\/trip-utilisation/,evaluation:/^\/api\/vendor-evaluations/};
 function pageNeedsUnlock(pg){return !!(pageLock&&pageLock.enabled&&(pageLock.applies||[]).includes(pg)&&!pageTokens[pg])}
 (function(){
   const f0=window.fetch.bind(window);
@@ -3738,10 +3742,12 @@ function rateTab(t){
   rateTabNow=t;
   document.querySelectorAll('#rateTabs .tab').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
   document.getElementById('rateCardsTab').style.display=t==='cards'?'':'none';
-  document.getElementById('rateSurTab').style.display=t==='sur'?'':'none';
+  document.getElementById('rateFuelTab').style.display=t==='fuel'?'':'none';
+  document.getElementById('rateVatTab').style.display=t==='vat'?'':'none';
   document.getElementById('rateActs').style.display=t==='cards'?'':'none';
-  document.getElementById('surActs').style.display=t==='sur'?'':'none';
-  if(t==='sur')loadSurcharges();else loadRates();
+  document.getElementById('fuelActs').style.display=t==='fuel'?'':'none';
+  document.getElementById('vatActs').style.display=t==='vat'?'':'none';
+  if(t==='fuel')fuelInit();else if(t==='vat')loadVat();else loadRates();
 }
 function rateFilterChanged(){clearTimeout(rateTimer);rateTimer=setTimeout(loadRates,250)}
 function rateGroupChanged(){try{localStorage.setItem('rateGroup',document.getElementById('rGroup').value)}catch(e){}loadRates()}
@@ -3854,7 +3860,6 @@ async function dlFile(url,fallback){
   }catch(e){toast(e.message||'Download failed','error')}
 }
 function rateTemplate(){const p=rateQuery();p.set('group_by',(document.getElementById('rGroup')||{}).value||'vendor');dlFile('/api/vendor-rates/template?'+p.toString(),'rate_cards.xlsx')}
-function surTemplate(){dlFile('/api/rate-surcharges/template','fuel_surcharge_vat.xlsx')}
 /* Bulk upload: the file is checked first (every row listed); Save applies it only when no row has an error. */
 let bulkFile=null,bulkKind='';
 function bulkModal(kind,title,hint){
@@ -3867,8 +3872,7 @@ function bulkModal(kind,title,hint){
   document.getElementById('overlay').classList.add('on');document.querySelector('#overlay .modal').classList.add('wide');
 }
 function rateBulkOpen(){bulkModal('rates','Bulk Upload - Rate Cards','Upload the Rate Card template (Download Template gives the current rates). Rows with a <strong>Rate ID</strong> edit that card; rows without one add a card. Every row is checked first; nothing is saved while a row has an error.')}
-function surBulkOpen(){bulkModal('sur','Bulk Upload - Fuel Surcharge & VAT','Upload the Fuel Surcharge &amp; VAT template. Each row is one period of one <strong>Type</strong> (Fuel Surcharge or VAT); rows with an <strong>ID</strong> edit that period, rows without one add a period. Valid start date is required, Valid end date is optional. Every row is checked first; nothing is saved while a row has an error.')}
-function bulkUrl(apply){return (bulkKind==='rates'?'/api/vendor-rates/bulk':'/api/rate-surcharges/bulk')+'?apply='+(apply?1:0)}
+function bulkUrl(apply){return ({rates:'/api/vendor-rates/bulk',fuel:'/api/fuel-surcharges/bulk',vat:'/api/vat-rates/bulk'}[bulkKind]||'/api/vendor-rates/bulk')+'?apply='+(apply?1:0)}
 async function bulkSend(apply){
   const fd=new FormData();fd.append('file',bulkFile);
   const res=await fetch(bulkUrl(apply),{method:'POST',body:fd});
@@ -3898,52 +3902,153 @@ async function bulkApply(){
   const go=document.getElementById('bulkGo');if(go)go.disabled=true;
   try{const d=await bulkSend(true);if(!d.applied){bulkShow(d);return}
     toast((d.create+d.update)+' row(s) saved ('+d.create+' new, '+d.update+' edited)');closeM();
-    if(bulkKind==='rates')loadRates();else loadSurcharges();
+    if(bulkKind==='rates')loadRates();else if(bulkKind==='fuel')loadFuel();else loadVat();
   }catch(e){toast(e.message,'error');if(go)go.disabled=false}
 }
-/* Fuel Surcharge % and VAT % periods (all vendors, all truck types) - two groups: Fuel Surcharge on top, VAT below. */
-let surData=[];
-const SUR_KIND={fuel:{label:'Fuel Surcharge',tbl:'surFuelTbl',icon:'fa-gas-pump',ph:'e.g. 8'},vat:{label:'VAT',tbl:'surVatTbl',icon:'fa-receipt',ph:'e.g. 12'}};
-async function loadSurcharges(){
-  try{const res=await fetch('/api/rate-surcharges');if(!res.ok)throw new Error(await apiErr(res));surData=await res.json();renderSurcharges()}
+/* ---- Fuel Surcharge tab: one vendor at a time. Columns = the vendor's Origin City -> Destination City
+   pairs (from its rate cards), rows = Arrived pickup start / end date periods, cells = %. A % applies to
+   every truck type of the pair. ---- */
+let fuelData=null,vendorsCache=null;
+async function rateVendors(){
+  if(vendorsCache)return vendorsCache;
+  try{const r=await fetch('/api/vendors');if(!r.ok)throw new Error(await apiErr(r));vendorsCache=(await r.json()).filter(v=>v.is_active!==false&&v.is_active!==0);}
+  catch(e){vendorsCache=[]}
+  vendorsCache.sort((a,b)=>String(a.name).localeCompare(String(b.name)));
+  return vendorsCache;
+}
+async function fuelInit(){
+  const sel=document.getElementById('fuelVendor');if(!sel)return;
+  if(!sel.options.length){
+    const vs=await rateVendors();
+    let keep='';try{keep=localStorage.getItem('fuelVendor')||''}catch(e){}
+    sel.innerHTML=vs.map(v=>'<option value="'+v.id+'">'+esc(v.name)+'</option>').join('');
+    if(keep&&vs.some(v=>String(v.id)===keep))sel.value=keep;
+  }
+  loadFuel();
+}
+function fuelVendorChanged(){try{localStorage.setItem('fuelVendor',document.getElementById('fuelVendor').value)}catch(e){}loadFuel()}
+async function loadFuel(){
+  const v=(document.getElementById('fuelVendor')||{}).value;const tb=document.getElementById('fuelTbl');
+  if(!v){if(tb)tb.innerHTML='<tbody><tr><td class="empty"><p>No vendors yet</p></td></tr></tbody>';return}
+  try{const r=await fetch('/api/fuel-surcharges?vendor_id='+encodeURIComponent(v));if(!r.ok)throw new Error(await apiErr(r));fuelData=await r.json();renderFuel()}
+  catch(e){toast(e.message||'Failed to load','error')}
+}
+function fuelPairHead(p){return '<th class="fuel-pair" title="'+esc(p.origin_city+' → '+p.destination_city)+(p.on_rate_card?'':' (no current rate card)')+'" style="min-width:120px;text-transform:none">'+esc(p.origin_city)+' <span style="color:var(--muted)">&rarr;</span> '+esc(p.destination_city)+(p.on_rate_card?'':' <i class="fas fa-circle-info" style="color:#D97706" title="No current rate card for this route"></i>')+'</th>'}
+function renderFuel(){
+  const tb=document.getElementById('fuelTbl');if(!tb||!fuelData)return;
+  const ps=fuelData.pairs||[],rows=fuelData.periods||[];
+  const head='<thead><tr><th style="min-width:150px">Arrived Pickup Start Date <span style="color:#DC2626">*</span></th><th style="min-width:150px">Arrived Pickup End Date <span style="font-weight:400;text-transform:none;color:var(--muted)">(optional)</span></th>'+ps.map(fuelPairHead).join('')+'<th>Status</th><th>Last Updated</th><th>Actions</th></tr></thead>';
+  let body;
+  if(!ps.length)body='<tr><td colspan="5" class="empty"><i class="fas fa-route"></i><p>'+esc(fuelData.vendor.name)+' has no rate cards yet &mdash; add its routes on the <strong>Rate Cards</strong> tab first.</p></td></tr>';
+  else if(!rows.length)body='<tr class="fuel-empty"><td colspan="'+(ps.length+5)+'" class="empty"><i class="fas fa-gas-pump"></i><p>No Fuel Surcharge for '+esc(fuelData.vendor.name)+' yet &mdash; click <strong>Add Period</strong></p></td></tr>';
+  else body=rows.map((r,i)=>'<tr data-fuel-start="'+esc(r.valid_start)+'"><td>'+fmtDDate(r.valid_start)+'</td><td>'+(r.valid_end?fmtDDate(r.valid_end):'<span style="color:var(--muted)">No end date</span>')+'</td>'+
+    ps.map(p=>'<td class="fuel-cell">'+(r.values[p.key]!=null?ratePct(r.values[p.key]):'<span style="color:var(--muted)">-</span>')+'</td>').join('')+
+    '<td>'+surStatus(r)+'</td><td style="font-size:12px">'+(r.updated_at?esc(fmtD(r.updated_at)):'-')+'<br><span style="color:var(--muted)">'+esc(r.updated_by||'')+'</span></td>'+
+    '<td style="white-space:nowrap"><button class="btn btn-sm btn-o" title="Edit" onclick="fuelEdit('+i+')"><i class="fas fa-edit"></i></button> <button class="btn btn-sm btn-d" title="Delete" onclick="fuelDel('+i+')"><i class="fas fa-trash"></i></button></td></tr>').join('');
+  tb.innerHTML=head+'<tbody>'+body+'</tbody>';
+}
+function fuelRowInputs(r){
+  r=r||{values:{}};const ps=fuelData.pairs||[];
+  return '<td><input type="date" class="fi fuel-start" value="'+(r.valid_start||'')+'" required></td><td><input type="date" class="fi fuel-end" value="'+(r.valid_end||'')+'" title="Optional - leave blank for no end date"></td>'+
+    ps.map(p=>'<td><input type="number" class="fi fuel-pct" data-pair="'+esc(p.key)+'" step="0.01" min="0" max="100" value="'+(r.values[p.key]!=null?r.values[p.key]:'')+'" placeholder="%" style="min-width:80px"></td>').join('')+
+    '<td colspan="2" style="font-size:12px;color:var(--muted)">'+(r.valid_start?'Editing':'New period')+'</td>'+
+    '<td style="white-space:nowrap"><button class="btn btn-sm btn-p fuel-save" onclick="fuelSave(this,'+(r.valid_start?'\''+r.valid_start+'\'':'null')+')"><i class="fas fa-save"></i> Save</button> <button class="btn btn-sm btn-o" onclick="renderFuel()">Cancel</button></td>';
+}
+function fuelAddRow(){
+  if(rateTabNow!=='fuel')rateTab('fuel');
+  if(!fuelData||!(fuelData.pairs||[]).length){toast('This vendor has no rate card routes yet','error');return}
+  const tb=document.querySelector('#fuelTbl tbody');if(!tb||tb.querySelector('tr.fuel-new'))return;
+  const e=tb.querySelector('tr.fuel-empty');if(e)e.remove();
+  const tr=document.createElement('tr');tr.className='fuel-new';tr.innerHTML=fuelRowInputs();tb.insertBefore(tr,tb.firstChild);
+  tr.querySelector('.fuel-start').focus();
+}
+function fuelEdit(i){const r=(fuelData.periods||[])[i];const tr=document.querySelectorAll('#fuelTbl tbody tr')[i];if(r&&tr)tr.innerHTML=fuelRowInputs(r)}
+async function fuelSave(btn,oldStart){
+  const tr=btn.closest('tr');const values={};
+  tr.querySelectorAll('.fuel-pct').forEach(x=>{values[x.dataset.pair]=x.value===''?null:x.value});
+  const body={vendor_id:+document.getElementById('fuelVendor').value,old_start:oldStart,valid_start:tr.querySelector('.fuel-start').value,valid_end:tr.querySelector('.fuel-end').value||null,values};
+  if(!body.valid_start){toast('Arrived Pickup Start Date is required','error');return}
+  if(!Object.values(values).some(v=>v!==null)){toast('Enter the Fuel Surcharge % for at least one route','error');return}
+  try{const r=await fetch('/api/fuel-surcharges/period',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    if(!r.ok)throw new Error(await apiErr(r));toast('Fuel Surcharge saved');loadFuel()}catch(e){toast(e.message,'error')}
+}
+async function fuelDel(i){
+  const r=(fuelData.periods||[])[i];if(!r)return;
+  if(!confirm('Delete the Fuel Surcharge period from '+r.valid_start+' for '+fuelData.vendor.name+'?'))return;
+  try{const x=await fetch('/api/fuel-surcharges/period?vendor_id='+fuelData.vendor.id+'&valid_start='+encodeURIComponent(r.valid_start),{method:'DELETE'});
+    if(!x.ok)throw new Error(await apiErr(x));toast('Deleted');loadFuel()}catch(e){toast(e.message,'error')}
+}
+function fuelTemplate(){
+  const v=(document.getElementById('fuelVendor')||{}).value;
+  const all=document.getElementById('fuelTplAll')&&document.getElementById('fuelTplAll').checked;
+  dlFile('/api/fuel-surcharges/template'+(v&&!all?'?vendor_id='+encodeURIComponent(v):''),'fuel_surcharge.xlsx');
+}
+function fuelBulkOpen(){bulkModal('fuel','Bulk Upload - Fuel Surcharge','Upload the Fuel Surcharge template. Each row is one vendor&rsquo;s period: <strong>Vendor</strong>, <strong>Arrived pickup start date</strong> (required), Arrived pickup end date (optional), then the % under each <strong>Origin City &rarr; Destination City</strong> column. A row with the same vendor and start date as a saved period edits it; other rows add a period. Every row is checked first; nothing is saved while a row has an error.')}
+
+/* ---- VAT tab: VAT % periods, each for the vendors ticked on it. ---- */
+let vatData=[];
+async function loadVat(){
+  await rateVendors();
+  try{const r=await fetch('/api/vat-rates');if(!r.ok)throw new Error(await apiErr(r));vatData=await r.json();renderVat()}
   catch(e){toast(e.message||'Failed to load','error')}
 }
 function surStatus(r){return r.current?'<span class="badge" style="background:#DCFCE7;color:#166534">Current</span>':r.historical?'<span class="badge" style="background:#FEE2E2;color:#B91C1C">Historical</span>':'<span class="badge" style="background:#DBEAFE;color:#1E40AF">Upcoming</span>'}
-function renderSurcharges(){
-  for(const k in SUR_KIND){
-    const tb=document.getElementById(SUR_KIND[k].tbl);if(!tb)continue;
-    const rows=surData.filter(r=>(r.kind||'fuel')===k);
-    tb.innerHTML=rows.length?rows.map(r=>'<tr data-sur-id="'+r.id+'"><td>'+ratePct(r.pct)+'</td><td>'+fmtDDate(r.valid_start)+'</td><td>'+(r.valid_end?fmtDDate(r.valid_end):'<span style="color:var(--muted)">No end date</span>')+'</td><td>'+surStatus(r)+'</td><td>'+esc(r.updated_by||'-')+'</td><td style="white-space:nowrap"><button class="btn btn-sm btn-o" title="Edit" onclick="surEdit('+r.id+')"><i class="fas fa-edit"></i></button> <button class="btn btn-sm btn-d" title="Delete" onclick="surDel('+r.id+')"><i class="fas fa-trash"></i></button></td></tr>').join('')
-      :'<tr class="sur-empty"><td colspan="6" class="empty"><i class="fas '+SUR_KIND[k].icon+'"></i><p>No '+SUR_KIND[k].label+' set yet &mdash; click <strong>Add '+SUR_KIND[k].label+' Period</strong></p></td></tr>';
-  }
+function vatVendorsCell(r){
+  const n=(r.vendor_names||[]).length,all=(vendorsCache||[]).length;
+  if(!n)return '<span style="color:var(--muted)">-</span>';
+  const txt=(r.vendor_names||[]).join(', ');
+  return '<span title="'+esc(txt)+'">'+(all&&n>=all&&(vendorsCache||[]).every(v=>r.vendor_ids.includes(v.id))?'<strong>All vendors</strong> ('+n+')':esc(txt.length>90?txt.slice(0,90)+'…':txt))+'</span>';
 }
-/* A new row right on the page (or an existing row turned into inputs) - Save / Cancel on the row. */
-function surRowInputs(k,r){
+function renderVat(){
+  const tb=document.getElementById('vatTbl');if(!tb)return;
+  if(!vatData.length){tb.innerHTML='<tr class="vat-empty"><td colspan="7" class="empty"><i class="fas fa-receipt"></i><p>No VAT set yet &mdash; click <strong>Add VAT Period</strong></p></td></tr>';return}
+  tb.innerHTML=vatData.map(r=>'<tr data-vat-id="'+r.id+'"><td>'+ratePct(r.pct)+'</td><td class="vat-vendors">'+vatVendorsCell(r)+'</td><td>'+fmtDDate(r.valid_start)+'</td><td>'+(r.valid_end?fmtDDate(r.valid_end):'<span style="color:var(--muted)">No end date</span>')+'</td><td>'+surStatus(r)+'</td><td style="font-size:12px">'+esc(r.updated_by||'-')+(r.updated_at?'<br><span style="color:var(--muted)">'+esc(fmtD(r.updated_at))+'</span>':'')+'</td><td style="white-space:nowrap"><button class="btn btn-sm btn-o" title="Edit" onclick="vatEdit('+r.id+')"><i class="fas fa-edit"></i></button> <button class="btn btn-sm btn-d" title="Delete" onclick="vatDel('+r.id+')"><i class="fas fa-trash"></i></button></td></tr>').join('');
+}
+/* Vendors drop-down with tick boxes (several can be ticked) and Select all. */
+function vatPickHtml(sel){
+  sel=sel||[];const vs=vendorsCache||[];
+  const lbl=n=>n?(n===vs.length?'All vendors ('+n+')':n+' vendor(s) selected'):'Select vendors';
+  return '<div class="vat-pick" style="position:relative;min-width:220px"><button type="button" class="fi vat-pick-btn" style="text-align:left;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:6px" onclick="vatPickToggle(this)"><span class="vat-pick-lbl">'+lbl(sel.length)+'</span><i class="fas fa-chevron-down" style="font-size:11px"></i></button>'+
+    '<div class="vat-pick-menu" style="display:none;position:absolute;z-index:30;left:0;right:0;top:100%;margin-top:4px;background:var(--card,#fff);border:1px solid var(--border);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.12);max-height:260px;overflow:auto;padding:6px">'+
+    '<label style="display:flex;gap:8px;align-items:center;padding:5px 6px;font-weight:700;border-bottom:1px solid var(--border)"><input type="checkbox" class="vat-all" onchange="vatPickAll(this)"'+(vs.length&&sel.length===vs.length?' checked':'')+'> Select all</label>'+
+    vs.map(v=>'<label style="display:flex;gap:8px;align-items:center;padding:5px 6px;cursor:pointer"><input type="checkbox" class="vat-v" value="'+v.id+'" onchange="vatPickSync(this)"'+(sel.includes(v.id)?' checked':'')+'> '+esc(v.name)+'</label>').join('')+'</div></div>';
+}
+function vatPickToggle(b){const m=b.parentElement.querySelector('.vat-pick-menu');const open=m.style.display==='none';document.querySelectorAll('.vat-pick-menu').forEach(x=>x.style.display='none');m.style.display=open?'block':'none'}
+function vatPickSync(el){
+  const w=el.closest('.vat-pick');const all=w.querySelectorAll('.vat-v'),on=[...all].filter(x=>x.checked).length;
+  w.querySelector('.vat-all').checked=on===all.length&&on>0;
+  w.querySelector('.vat-pick-lbl').textContent=on?(on===all.length?'All vendors ('+on+')':on+' vendor(s) selected'):'Select vendors';
+}
+function vatPickAll(el){const w=el.closest('.vat-pick');w.querySelectorAll('.vat-v').forEach(x=>x.checked=el.checked);vatPickSync(el)}
+document.addEventListener('click',e=>{if(!e.target.closest||!e.target.closest('.vat-pick'))document.querySelectorAll('.vat-pick-menu').forEach(x=>x.style.display='none')});
+function vatRowInputs(r){
   r=r||{};
-  return '<td><input type="number" class="fi sur-pct" step="0.01" min="0" max="100" value="'+(r.pct!=null?r.pct:'')+'" placeholder="'+SUR_KIND[k].ph+'" style="min-width:90px"></td>'+
-    '<td><input type="date" class="fi sur-start" value="'+(r.valid_start||'')+'" required title="Required"></td><td><input type="date" class="fi sur-end" value="'+(r.valid_end||'')+'" title="Optional - leave blank for no end date"></td>'+
+  return '<td><input type="number" class="fi vat-pct" step="0.01" min="0" max="100" value="'+(r.pct!=null?r.pct:'')+'" placeholder="e.g. 12" style="min-width:80px"></td>'+
+    '<td>'+vatPickHtml(r.vendor_ids||[])+'</td>'+
+    '<td><input type="date" class="fi vat-start" value="'+(r.valid_start||'')+'" required></td><td><input type="date" class="fi vat-end" value="'+(r.valid_end||'')+'" title="Optional - leave blank for no end date"></td>'+
     '<td colspan="2" style="font-size:12px;color:var(--muted)">'+(r.id?'Editing':'New period')+'</td>'+
-    '<td style="white-space:nowrap"><button class="btn btn-sm btn-p sur-save" onclick="surSave(this,\''+k+'\','+(r.id||'null')+')"><i class="fas fa-save"></i> Save</button> <button class="btn btn-sm btn-o" onclick="renderSurcharges()">Cancel</button></td>';
+    '<td style="white-space:nowrap"><button class="btn btn-sm btn-p vat-save" onclick="vatSave(this,'+(r.id||'null')+')"><i class="fas fa-save"></i> Save</button> <button class="btn btn-sm btn-o" onclick="renderVat()">Cancel</button></td>';
 }
-function surAddRow(k){
-  k=SUR_KIND[k]?k:'fuel';
-  if(rateTabNow!=='sur')rateTab('sur');
-  const tb=document.getElementById(SUR_KIND[k].tbl);if(!tb)return;
-  if(tb.querySelector('tr.sur-new'))return;
-  const e=tb.querySelector('tr.sur-empty');if(e)e.remove();
-  const tr=document.createElement('tr');tr.className='sur-new';tr.innerHTML=surRowInputs(k);
-  tb.insertBefore(tr,tb.firstChild);tr.querySelector('.sur-pct').focus();
+async function vatAddRow(){
+  if(rateTabNow!=='vat')rateTab('vat');
+  await rateVendors();
+  const tb=document.getElementById('vatTbl');if(!tb||tb.querySelector('tr.vat-new'))return;
+  const e=tb.querySelector('tr.vat-empty');if(e)e.remove();
+  const tr=document.createElement('tr');tr.className='vat-new';tr.innerHTML=vatRowInputs();tb.insertBefore(tr,tb.firstChild);tr.querySelector('.vat-pct').focus();
 }
-function surEdit(id){const r=surData.find(x=>x.id===id);const tr=document.querySelector('.sur-tbody tr[data-sur-id="'+id+'"]');if(r&&tr)tr.innerHTML=surRowInputs(r.kind||'fuel',r)}
-async function surSave(btn,k,id){
-  const tr=btn.closest('tr');const v=c=>tr.querySelector(c).value;
-  const body={kind:k,pct:v('.sur-pct'),valid_start:v('.sur-start'),valid_end:v('.sur-end')||null};
-  if(String(body.pct).trim()===''){toast('Enter the '+SUR_KIND[k].label+' % (0 when none)','error');return}
-  if(!body.valid_start){toast('Valid Start Date is required','error');return}
-  try{const res=await fetch(id?'/api/rate-surcharges/'+id:'/api/rate-surcharges',{method:id?'PUT':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-    if(!res.ok)throw new Error(await apiErr(res));toast(SUR_KIND[k].label+' saved');loadSurcharges()}catch(e){toast(e.message,'error')}
+function vatEdit(id){const r=vatData.find(x=>x.id===id);const tr=document.querySelector('#vatTbl tr[data-vat-id="'+id+'"]');if(r&&tr)tr.innerHTML=vatRowInputs(r)}
+async function vatSave(btn,id){
+  const tr=btn.closest('tr');
+  const body={pct:tr.querySelector('.vat-pct').value,vendor_ids:[...tr.querySelectorAll('.vat-v')].filter(x=>x.checked).map(x=>+x.value),valid_start:tr.querySelector('.vat-start').value,valid_end:tr.querySelector('.vat-end').value||null};
+  if(String(body.pct).trim()===''){toast('Enter the VAT % (0 when none)','error');return}
+  if(!body.vendor_ids.length){toast('Select at least one vendor','error');return}
+  if(!body.valid_start){toast('Arrived Pickup Start Date is required','error');return}
+  try{const r=await fetch(id?'/api/vat-rates/'+id:'/api/vat-rates',{method:id?'PUT':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    if(!r.ok)throw new Error(await apiErr(r));toast('VAT saved');loadVat()}catch(e){toast(e.message,'error')}
 }
-async function surDel(id){const r=surData.find(x=>x.id===id);if(!confirm('Delete this '+((r&&SUR_KIND[r.kind])?SUR_KIND[r.kind].label:'Fuel Surcharge / VAT')+' period?'))return;try{const res=await fetch('/api/rate-surcharges/'+id,{method:'DELETE'});if(!res.ok)throw new Error(await apiErr(res));toast('Deleted');loadSurcharges()}catch(e){toast(e.message,'error')}}
+async function vatDel(id){if(!confirm('Delete this VAT period?'))return;try{const r=await fetch('/api/vat-rates/'+id,{method:'DELETE'});if(!r.ok)throw new Error(await apiErr(r));toast('Deleted');loadVat()}catch(e){toast(e.message,'error')}}
+function vatTemplate(){dlFile('/api/vat-rates/template','vat.xlsx')}
+function vatBulkOpen(){bulkModal('vat','Bulk Upload - VAT','Upload the VAT template. Each row is one period: <strong>VAT %</strong>, <strong>Vendors</strong> (names separated by commas, or ALL), <strong>Arrived pickup start date</strong> (required) and Arrived pickup end date (optional). Rows with an <strong>ID</strong> edit that period; rows without one add a period. Every row is checked first; nothing is saved while a row has an error.')}
 
 // Vendor Speed Performance
 let evalData=[];
@@ -4021,10 +4126,13 @@ function costInitFilters(){
 async function loadCost(keep){
   costInitFilters();
   const f=document.getElementById('cFrom').value,t=document.getElementById('cTo').value;
-  if(!f||!t){toast('Fill in the Arrived Pickup date range','error');return}
-  if(f>t){toast('Arrived Pickup From is after Arrived Pickup To','error');return}
-  const p=new URLSearchParams({date_from:f,date_to:t});
+  const ids=(document.getElementById('cIds')?.value||'').trim();
+  if((!f||!t)&&!ids){toast('Fill in the Arrived Pickup date range, or search by Trip ID / Request #','error');return}
+  if(f&&t&&f>t){toast('Arrived Pickup From is after Arrived Pickup To','error');return}
+  const p=new URLSearchParams();
   const add=(k,v)=>{if(v)p.set(k,v)};
+  if(f&&t){p.set('date_from',f);p.set('date_to',t)}
+  add('ids',ids);
   add('account_id',msVal('cAcct'));add('department_id',msVal('cDept'));
   add('origin_city',msVals('cOrg').join('|'));add('destination_city',msVals('cDst').join('|'));
   add('vendor_id',msVal('cVendor'));add('truck_type_id',msVal('cTT'));add('status_id',msVal('cStatus'));
@@ -4033,6 +4141,7 @@ async function loadCost(keep){
     const res=await fetch('/api/cost-summary?'+p.toString());
     if(!res.ok)throw new Error(await apiErr(res));
     costData=await res.json();
+    if((costData.not_found||[]).length)toast('Not found: '+costData.not_found.join(', ').toUpperCase(),'error');
     if(!keep){costSortKey='';costSortDir='desc';costFilter=''}
     document.getElementById('costRes').style.display='block';
     renderCostStats();
@@ -4047,14 +4156,16 @@ async function loadCost(keep){
 function exportCostCSV(){exportShownTable('cTbl','cost-analysis')}
 let costSortKey='',costSortDir='desc',costFilter='';
 function costTrips(){return (costData&&costData.trips)||[]}
-function costView(){const rs=costTrips();return costFilter==='delivered'?rs.filter(r=>r.delivered_count):costFilter==='foul'?rs.filter(r=>r.foul_count):rs}
+function costRows(){return (costData&&costData.rows)||[]}
+function costTripIdx(id){return costTrips().findIndex(t=>t.trip_id===id)}
+function costView(){const rs=costRows();return costFilter==='delivered'?rs.filter(r=>r.status_id===4):costFilter==='foul'?rs.filter(r=>r.status_id===7):rs}
 function costFilterClick(k){costFilter=(costFilter===k)?'':k;renderCostStats();renderCostTable()}
 function renderCostStats(){
   const d=costData||{};
   document.getElementById('cStats').innerHTML=[
-      {k:'',ico:'fa-route',c:'bl',l:'Trips',v:d.total_trips||0,tip:'Show all trips'},
-      {k:'delivered',ico:'fa-check-circle',c:'gn',l:'Trips with Delivered',v:d.delivered_trips||0,tip:'Show trips with Delivered requests'},
-      {k:'foul',ico:'fa-flag',c:'rd',l:'Trips with Foul Trip',v:d.foul_trips||0,tip:'Show trips with Foul Trip requests'},
+      {k:'',ico:'fa-route',c:'bl',l:'Trips',v:d.total_trips||0,tip:'Show all requests ('+(d.total_requests||0)+')'},
+      {k:'delivered',ico:'fa-check-circle',c:'gn',l:'Trips with Delivered',v:d.delivered_trips||0,tip:'Show the Delivered requests only'},
+      {k:'foul',ico:'fa-flag',c:'rd',l:'Trips with Foul Trip',v:d.foul_trips||0,tip:'Show the Foul Trip requests only'},
     ].map(s=>statTileHtml(s,costFilter===s.k,"costFilterClick('"+s.k+"')")).join('')+[
       {ico:'fa-money-bill',c:'gn',l:'Rate/Trip',v:'₱'+fmtN(d.total_rate_per_trip||0)},
       {ico:'fa-map-pin',c:'bl',l:'Additional Drops',v:'₱'+fmtN(d.total_additional_drop||0)},
@@ -4066,7 +4177,7 @@ function renderCostStats(){
 }
 function sortCost(key){
   if(costSortKey===key)costSortDir=costSortDir==='desc'?'asc':'desc';else{costSortKey=key;costSortDir='desc'}
-  const rs=costTrips();
+  const rs=costRows();
   rs.sort((a,b)=>{let va=a[key],vb=b[key];if(typeof va==='number'&&typeof vb==='number')return costSortDir==='asc'?va-vb:vb-va;
     va=String(va==null?'':va).toLowerCase();vb=String(vb==null?'':vb).toLowerCase();return costSortDir==='asc'?va.localeCompare(vb):vb.localeCompare(va)});
   renderCostTable();
@@ -4076,20 +4187,34 @@ function costDestCell(t){
   if(!t.multi_city)return esc(t.destination_city||'-');
   return '<span class="cost-multi" title="This trip goes to more than one destination city">'+(t.destination_cities||[]).map(esc).join('<br>')+'</span><br><span class="badge" style="background:#FEF3C7;color:#92400E;font-size:10.5px">'+(t.destination_cities||[]).length+' destination cities</span>';
 }
-function costRowHtml(t,i){
+/* One row per truck request: its trip's cost split equally over the trip's requests. */
+function costRowHtml(r,ti){
+  const t=costTrips()[ti]||{};
   const canEdit=isAdmin&&(t.delivered_count>0||t.foul_count>0);
-  const act=canEdit?'<button class="btn btn-sm btn-o cost-edit" onclick="editTripCost('+i+')" title="Edit cost of this trip"><i class="fas fa-edit"></i></button>':'-';
-  const edited=(t.rate_edited||t.additional_edited)?' <i class="fas fa-pen" style="color:#D97706;font-size:10px" title="Edited (Edit Cost)"></i>':'';
-  const add=t.additional_drop_count?'₱'+fmtN(t.additional_drop_amount)+'<br><small style="color:var(--muted)">'+t.additional_drop_count+' drop(s)'+(t.additional_edited?' · edited':' × ₱'+fmtN(t.card_additional_drop_rate))+'</small>':(t.additional_edited?'₱'+fmtN(t.additional_drop_amount):'<span style="color:var(--muted)">-</span>');
-  const nocard=t.has_rate_card?'':' <i class="fas fa-triangle-exclamation" style="color:#D97706" title="No rate card for this vendor, truck type, origin city and destination city on the trip date"></i>';
-  return '<tr data-trip="'+esc(t.trip_id)+'"><td><a href="#" class="badge b-bl cost-trip" onclick="showCostTrip('+i+');return false" title="Show the truck requests of this trip" style="text-decoration:underline">'+esc(t.trip_id)+'</a></td><td>'+act+'</td><td>'+(t.trip_date?fmtDDate(t.trip_date):'-')+(t.arrived_pickup_date?'':'<br><small style="color:var(--muted)">not arrived</small>')+'</td><td>'+esc(t.status_name)+'</td><td>'+esc(t.vendor_name||'-')+'</td><td>'+esc(t.truck_type_name||'-')+'</td><td>'+esc(t.origin_city||'-')+'</td><td>'+costDestCell(t)+'</td><td>'+(t.destination_port_count||0)+'</td><td>'+(t.request_count||0)+'</td><td>'+esc((t.accounts||[]).join(', ')||'-')+'</td><td>'+esc((t.departments||[]).join(', ')||'-')+'</td><td>₱'+fmtN(t.rate_per_trip)+edited+nocard+'</td><td>'+add+'</td><td>'+costPctAmt(t.fuel_surcharge_pct,t.fuel_surcharge_cost)+'</td><td>'+costPctAmt(t.vat_pct,t.vat_cost)+'</td><td class="cost-foul-cnt">'+(t.foul_count?(t.foul_trip_count||0):'<span style="color:var(--muted)">-</span>')+'</td><td>₱'+fmtN(t.foul_trip_cost||0)+(t.foul_edited?' <i class="fas fa-pen" style="color:#D97706;font-size:10px" title="Edited (Edit Cost)"></i>':'')+'</td><td><strong>₱'+fmtN(t.total_cost)+'</strong></td><td>'+esc(t.cost_updated_by||'-')+'</td><td>'+(t.cost_updated_at?esc(fmtD(t.cost_updated_at)):'-')+'</td></tr>';
+  const act=canEdit?'<button class="btn btn-sm btn-o cost-edit" onclick="editTripCost('+ti+')" title="Edit the cost of the whole trip '+esc(r.trip_id)+'"><i class="fas fa-edit"></i></button>':'-';
+  const pen=on=>on?' <i class="fas fa-pen" style="color:#D97706;font-size:10px" title="Edited (Edit Cost)"></i>':'';
+  const nocard=r.has_rate_card?'':' <i class="fas fa-triangle-exclamation" style="color:#D97706" title="No rate card for this vendor, truck type, origin city and destination city on the trip date"></i>';
+  const share='<br><small style="color:var(--muted)">1/'+(r.trip_request_count||1)+' of trip</small>';
+  const money=v=>'₱'+fmtN(v||0);
+  return '<tr data-trip="'+esc(r.trip_id)+'" data-req="'+esc(r.request_number)+'">'+
+    '<td><a href="#" class="badge b-bl cost-trip" onclick="showCostTrip('+ti+');return false" title="Show the truck requests of this trip" style="text-decoration:underline">'+esc(r.trip_id)+'</a></td><td>'+act+'</td>'+
+    '<td class="cost-drop-trip">'+esc(r.request_trip_id||'-')+'</td><td>'+esc(r.request_number||'-')+'</td>'+
+    '<td>'+(r.trip_date?fmtDDate(r.trip_date):'-')+(r.arrived_pickup_date?'':'<br><small style="color:var(--muted)">not arrived</small>')+'</td><td>'+esc(r.status_name||'-')+'</td>'+
+    '<td>'+esc(r.vendor_name||'-')+'</td><td>'+esc(r.truck_type_name||'-')+'</td>'+
+    '<td>'+esc(r.origin_city||'-')+'</td><td>'+esc(r.origin_port_name||'-')+'</td><td>'+esc(r.destination_city||'-')+(r.multi_city?'<br><span class="badge" style="background:#FEF3C7;color:#92400E;font-size:10.5px" title="This trip goes to more than one destination city">multi-city trip</span>':'')+'</td><td>'+esc(r.destination_port_name||'-')+'</td>'+
+    '<td>'+esc(r.fid||'-')+'</td><td>'+esc(r.international_mawb||'-')+'</td><td>'+esc(r.domestic_mawb||'-')+'</td><td>'+esc(r.quantity!=null?r.quantity:'-')+'</td>'+
+    '<td>'+esc(r.account_name||'-')+'</td><td>'+esc(r.department_name||'-')+'</td>'+
+    '<td>'+money(r.rate_per_trip)+pen(r.rate_edited)+nocard+'</td><td>'+money(r.additional_drop_amount)+pen(r.additional_edited)+'</td>'+
+    '<td>'+costPctAmt(r.fuel_surcharge_pct,r.fuel_surcharge_cost)+'</td><td>'+costPctAmt(r.vat_pct,r.vat_cost)+'</td>'+
+    '<td class="cost-foul-cnt">'+(r.status_id===7?(r.foul_trip_count||0):'<span style="color:var(--muted)">-</span>')+'</td><td>'+money(r.foul_trip_cost)+pen(r.foul_edited)+'</td>'+
+    '<td class="cost-total"><strong>'+money(r.total_cost)+'</strong>'+share+'</td><td>'+esc(r.cost_updated_by||'-')+'</td><td>'+(r.cost_updated_at?esc(fmtD(r.cost_updated_at)):'-')+'</td></tr>';
 }
 function renderCostTable(){
   const tb=document.getElementById('cTbl');const view=costView();
-  const cnt=document.getElementById('cCnt');if(cnt)cnt.textContent=view.length+' trip(s)';
-  if(!view.length){tb.innerHTML='<tr><td colspan="21" class="empty"><i class="fas fa-inbox"></i><p>'+(costFilter==='delivered'?'No trips with Delivered requests':costFilter==='foul'?'No trips with Foul Trip requests':'No trips for the selected filters')+'</p></td></tr>';return}
-  const all=costTrips();
-  tb.innerHTML=view.map(t=>costRowHtml(t,all.indexOf(t))).join('');
+  const cnt=document.getElementById('cCnt');if(cnt)cnt.textContent=view.length+' request(s) · '+new Set(view.map(r=>r.trip_id)).size+' trip(s)';
+  if(!view.length){tb.innerHTML='<tr><td colspan="27" class="empty"><i class="fas fa-inbox"></i><p>'+(costFilter==='delivered'?'No Delivered requests':costFilter==='foul'?'No Foul Trip requests':'No requests for the selected filters')+'</p></td></tr>';return}
+  let prev=null;
+  tb.innerHTML=view.map(r=>{const h=costRowHtml(r,costTripIdx(r.trip_id));const first=r.trip_id!==prev;prev=r.trip_id;return first?h.replace('<tr ','<tr class="cost-trip-first" style="border-top:2px solid var(--border)" '):h}).join('');
 }
 /* Trip ID pop-up: every truck request of the trip with its own figures. */
 function showCostTrip(i){
