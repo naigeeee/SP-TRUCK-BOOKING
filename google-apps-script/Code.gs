@@ -187,8 +187,7 @@ var FIELDS = {
     ["Full Leg", "lt_full_leg"]
   ],
   "Cost Analysis": [
-    ["Trip ID", "trip_id"],
-    ["Trip ID (Drop)", "request_trip_id"],
+    ["Trip ID", "request_trip_id"],
     ["Request #", "request_number"],
     ["Arrived Pickup Date", "trip_date", "date"],
     ["Status", "status_name"],

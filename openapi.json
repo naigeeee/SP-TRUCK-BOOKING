@@ -3423,7 +3423,7 @@
     "/api/scan/pickup/{key}/remove": {
       "post": {
         "summary": "Scan Pickup Remove",
-        "description": "Remove a bag scanned by mistake (X on Last scans). Only for trips without a manifest -\nthere any bag ID is accepted, so a wrong scan is recorded - and only while the pickup scan\nis still open. Anyone with the scan link may remove, as anyone with it may scan.",
+        "description": "Remove a bag from the pickup scan (X on Last scans), only while the pickup scan is still\nopen: on a trip without a manifest any bag (any bag ID is accepted, so a wrong scan is\nrecorded); on a trip with a manifest only an override bag (not on the manifest) - its office\napproval then follows the bags that are left. Anyone with the scan link may remove, as\nanyone with it may scan.",
         "operationId": "scan_pickup_remove_api_scan_pickup__key__remove_post",
         "parameters": [
           {
@@ -5509,6 +5509,38 @@
                 }
               ],
               "title": "Ids"
+            }
+          },
+          {
+            "name": "origin_port_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Origin Port Id"
+            }
+          },
+          {
+            "name": "destination_port_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Destination Port Id"
             }
           }
         ],

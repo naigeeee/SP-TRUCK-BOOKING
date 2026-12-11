@@ -16,6 +16,7 @@ from urllib.parse import quote
 import base64
 import secrets
 import time
+import threading
 from datetime import datetime, timezone, date, timedelta
 from urllib.parse import urlparse, unquote
 from typing import Optional
@@ -2289,6 +2290,7 @@ def list_trucks(request: Request, status: Optional[str] = None, available: Optio
                         st["status"] = "available"
                         break
             t["current_requests"] = [{"id": r["id"], "request_number": r["request_number"], "status_id": r["status_id"],
+                "trip_id": r.get("trip_id"), "drop_sequence": r.get("drop_sequence"),
                 "status_name": next((s["name"] for s in _store["truck_statuses"] if s["id"] == r.get("status_id")), ""),
                 "origin_port_name": next((p["name"] for p in _store["ports"] if p["id"] == r.get("origin_port_id")), ""),
                 "destination_port_name": next((p["name"] for p in _store["ports"] if p["id"] == r.get("destination_port_id")), "")} for r in active_reqs]
@@ -2308,7 +2310,7 @@ def list_trucks(request: Request, status: Optional[str] = None, available: Optio
     trucks = db_q(sql, params)
     for t in trucks:
         t["current_requests"] = db_q("""SELECT tr.id, tr.request_number, tr.status_id, ts.name as status_name,
-            po.name as origin_port_name, pd.name as destination_port_name
+            tr.trip_id, tr.drop_sequence, po.name as origin_port_name, pd.name as destination_port_name
             FROM truck_requests tr LEFT JOIN truck_statuses ts ON tr.status_id=ts.id
             LEFT JOIN ports po ON tr.origin_port_id=po.id LEFT JOIN ports pd ON tr.destination_port_id=pd.id
             WHERE tr.assigned_truck_id=%s AND tr.status_id NOT IN (4,5,7)""", (t["id"],))
@@ -8706,9 +8708,11 @@ async def scan_pickup_post(key: str, request: Request):
 
 @app.post("/api/scan/pickup/{key}/remove")
 async def scan_pickup_remove(key: str, request: Request):
-    """Remove a bag scanned by mistake (X on Last scans). Only for trips without a manifest -
-    there any bag ID is accepted, so a wrong scan is recorded - and only while the pickup scan
-    is still open. Anyone with the scan link may remove, as anyone with it may scan."""
+    """Remove a bag from the pickup scan (X on Last scans), only while the pickup scan is still
+    open: on a trip without a manifest any bag (any bag ID is accepted, so a wrong scan is
+    recorded); on a trip with a manifest only an override bag (not on the manifest) - its office
+    approval then follows the bags that are left. Anyone with the scan link may remove, as
+    anyone with it may scan."""
     try:
         body = await request.json() or {}
     except Exception:
@@ -8718,15 +8722,18 @@ async def scan_pickup_remove(key: str, request: Request):
         raise HTTPException(404, "This scan link is not valid any more")
     if any(r.get("pickup_scan_closed_at") for r in rows):
         raise HTTPException(409, "Pickup scanning has been closed for this trip")
-    if _expected_pickup_ids(rows):
-        raise HTTPException(400, "This trip has a manifest - bags not on it are not recorded, so there is nothing to remove")
+    has_manifest = bool(_expected_pickup_ids(rows))
     bag = str((body or {}).get("bag_id") or "").strip() if isinstance(body, dict) else ""
     if not bag:
         raise HTTPException(400, "No bag ID given")
     base = _scan_base(rows)
+    if has_manifest and bag.lower() in {str(x).lower() for x in _expected_pickup_ids(rows)}:
+        raise HTTPException(400, "This bag is on the manifest - only override bags (not on the manifest) can be removed")
     hit = next((s for s in _pickup_scans(base, _pickup_scope(rows)) if str(s.get("bag_id") or "").lower() == bag.lower()), None)
     if not hit:
         raise HTTPException(404, "That bag is not on the scan list")
+    if has_manifest and hit.get("scan_kind") != "override":
+        raise HTTPException(400, "This bag is on the manifest - only override bags (not on the manifest) can be removed")
     if LOCAL_MODE:
         _store["scan_pickup"] = [s for s in _store["scan_pickup"]
                                  if not (s.get("trip_base") == base and str(s.get("bag_id") or "").lower() == bag.lower())]
@@ -9959,15 +9966,50 @@ def delete_rate(rid: int, request: Request):
     refresh_history_costs()
     return {"ok": True}
 
-def refresh_history_costs():
-    """After a rate card changes: re-price every Delivered / Foul Trip trip (all dates) so the
-    Estimated / Actual Cost saved on its requests follow the updated rates, exactly as Cost
-    Analysis shows them (a trip's Edit Cost still wins). Returns the trips re-priced."""
+def refresh_history_costs_now():
+    """Re-price every Delivered / Foul Trip trip (all dates) so the Estimated / Actual Cost saved on
+    its requests follow the current rates, exactly as Cost Analysis shows them (a trip's Edit Cost
+    still wins). Returns the trips re-priced."""
     try:
         return cost_trips("0000-00-00", "9999-12-31")["total_trips"]
     except Exception as e:
         print(f"[cost] refresh after rate change failed: {e}")
         return 0
+
+_HIST_REFRESH = {"lock": threading.Lock(), "running": False, "again": False, "done": 0}
+
+def refresh_history_costs(wait=False):
+    """After a rate card, Fuel Surcharge or VAT change. Runs in the background so the save answers at
+    once (Cost Analysis itself always prices live); changes made while it runs are picked up by one
+    more pass. wait=True runs it here and returns the trips re-priced."""
+    if wait:
+        return refresh_history_costs_now()
+    def worker():
+        while True:
+            refresh_history_costs_now()
+            with _HIST_REFRESH["lock"]:
+                _HIST_REFRESH["done"] += 1
+                if not _HIST_REFRESH["again"]:
+                    _HIST_REFRESH["running"] = False
+                    return
+                _HIST_REFRESH["again"] = False
+    with _HIST_REFRESH["lock"]:
+        if _HIST_REFRESH["running"]:
+            _HIST_REFRESH["again"] = True
+            return None
+        _HIST_REFRESH["running"] = True
+    threading.Thread(target=worker, daemon=True, name="cost-refresh").start()
+    return None
+
+def wait_history_refresh(timeout=60):
+    """Tests: wait until the background re-pricing has finished."""
+    end = time.time() + timeout
+    while time.time() < end:
+        with _HIST_REFRESH["lock"]:
+            if not _HIST_REFRESH["running"]:
+                return True
+        time.sleep(0.05)
+    return False
 
 def convert_rate_cards_to_cities():
     """Rate cards moved from ports to cities (V56). Runs at start-up, idempotent:
@@ -10330,7 +10372,7 @@ async def rate_bulk(request: Request, file: UploadFile = File(...), apply: int =
     for v, t, oc in touched:
         backfill_rate_estimated_costs(v, t, oc)
     if touched:
-        summary["trips_repriced"] = refresh_history_costs()
+        refresh_history_costs()
     summary["applied"] = True
     return summary
 
@@ -10390,15 +10432,20 @@ def _vat_rows():
             rows = [row2d(r) for r in db_q("SELECT * FROM rate_surcharges WHERE kind='vat' ORDER BY valid_start DESC, id DESC")]
         except Exception:   # V56 / V57 not applied yet
             rows = []
-    names = _vendor_name_map()
+    vl = _vendor_list()
+    names = {v["id"]: v["name"] for v in vl}
+    active = {v["id"] for v in vl if v["is_active"]}
     for r in rows:
         r["kind"] = "vat"
         p = r.get("pct")
         r["pct"] = float(p if p is not None else (r.get("vat_pct") or 0))
         r["valid_start"] = str(r.get("valid_start") or "")[:10]
         r["valid_end"] = str(r.get("valid_end") or "")[:10] or None
-        r["vendor_ids"] = _ids_of(r.get("vendor_ids"))
-        r["vendor_names"] = [names.get(i, f"#{i}") for i in r["vendor_ids"]]
+        # all_vendor_ids prices the trips (a vendor removed from the Master Library keeps its VAT on
+        # past trips); vendor_ids / vendor_names are the current Master Library vendors shown and edited.
+        r["all_vendor_ids"] = _ids_of(r.get("vendor_ids"))
+        r["vendor_ids"] = [i for i in r["all_vendor_ids"] if i in active]
+        r["vendor_names"] = [names[i] for i in r["vendor_ids"]]
     rows.sort(key=lambda r: (r["valid_start"], r.get("id") or 0), reverse=True)
     return rows
 
@@ -10417,7 +10464,7 @@ def vat_for(vendor_id, ref_date):
     """VAT % of a vendor on a date (the trip's Arrived pickup date); 0 when no period covers it."""
     d = str(ref_date or "")[:10]
     for r in _sur_cache()["vat"]:
-        if vendor_id in r["vendor_ids"] and _in_period(d, r):
+        if vendor_id in r["all_vendor_ids"] and _in_period(d, r):
             return float(r["pct"] or 0)
     return 0.0
 
@@ -10441,13 +10488,20 @@ def _vat_clean(body):
     start, end = _period_clean(body)
     vids = body.get("vendor_ids")
     vids = _ids_of(",".join(str(x) for x in vids) if isinstance(vids, (list, tuple)) else vids)
-    known = _vendor_name_map()
+    known = {v["id"] for v in _vendor_list() if v["is_active"]}
     bad = [i for i in vids if i not in known]
     if bad:
-        raise HTTPException(400, f"Unknown vendor id(s): {', '.join(map(str, bad))}")
+        raise HTTPException(400, f"Unknown or removed vendor id(s): {', '.join(map(str, bad))} - pick vendors from the Master Library")
     if not vids:
         raise HTTPException(400, "Select at least one vendor for this VAT %")
     return {"kind": "vat", "pct": pct, "valid_start": start, "valid_end": end, "vendor_ids": vids}
+
+def _vat_keep_removed(rec, cur):
+    """Vendors removed from the Master Library stay on the period they were on (not shown or
+    editable), so their past trips keep the VAT."""
+    cur = cur or {}
+    hidden = [i for i in cur.get("all_vendor_ids") or [] if i not in (cur.get("vendor_ids") or [])]
+    return dict(rec, vendor_ids=sorted(set(rec["vendor_ids"]) | set(hidden))) if hidden else rec
 
 def _vat_overlap(rec, pool, me=None):
     """A vendor cannot be on two VAT periods that overlap."""
@@ -10522,7 +10576,7 @@ async def update_vat(sid: int, request: Request):
     o, sh = _vat_overlap(rec, pool, sid)
     if o:
         raise HTTPException(400, "This period " + _vat_overlap_msg(o, sh))
-    _vat_save(rec, sid, (u or {}).get("email", ""))
+    _vat_save(_vat_keep_removed(rec, next(r for r in pool if r.get("id") == sid)), sid, (u or {}).get("email", ""))
     refresh_history_costs()
     return {"ok": True, "id": sid}
 
@@ -10661,7 +10715,8 @@ async def vat_bulk(request: Request, file: UploadFile = File(...), apply: int = 
             res["error"] = (f"Dates overlap row {str(o['id'])[3:]} of this file for {', '.join(names.get(i, str(i)) for i in sh)}"
                             if str(o.get("id")).startswith("row") else "Dates " + _vat_overlap_msg(o, sh))
     who = (u or {}).get("email", "")
-    return _bulk_finish(results, recs, apply, lambda rec, sid: _vat_save(rec, sid, who))
+    return _bulk_finish(results, recs, apply,
+                        lambda rec, sid: _vat_save(_vat_keep_removed(rec, existing.get(sid)) if sid else rec, sid, who))
 
 # ---- Fuel Surcharge % ------------------------------------------------------------------------
 
@@ -11219,7 +11274,8 @@ def _id_tokens(text):
     return [t for t in (x.strip().lower() for x in _re.split(r"[\s,;]+", str(text or ""))) if t]
 
 def cost_trips(date_from, date_to, account_id=None, department_id=None, origin_city=None, destination_city=None,
-               vendor_id=None, status_id=None, truck_type_id=None, mawb=None, ids=None):
+               vendor_id=None, status_id=None, truck_type_id=None, mawb=None, ids=None,
+               origin_port_id=None, destination_port_id=None):
     """Cost Analysis: one row per truck request (rows), each with an equal share of its trip's cost
     (Rate/Trip, Additional drops, Fuel Surcharge, VAT, Foul Trip Cost). ids = Trip IDs / Request #s
     (several at once); with ids the date range is optional."""
@@ -11227,6 +11283,7 @@ def cost_trips(date_from, date_to, account_id=None, department_id=None, origin_c
                                     _id_list(status_id), _id_list(truck_type_id))
     ocs = {city_norm(c) for c in str(origin_city or "").split("|") if city_norm(c)}
     dcs = {city_norm(c) for c in str(destination_city or "").split("|") if city_norm(c)}
+    ops, dps = _id_list(origin_port_id), _id_list(destination_port_id)
     toks = set(_id_tokens(ids))
     use_dates = bool(date_from and date_to) or not toks
     groups = {}
@@ -11256,6 +11313,8 @@ def cost_trips(date_from, date_to, account_id=None, department_id=None, origin_c
             if accs and m.get("account_id") not in accs: continue
             if deps and m.get("department_id") not in deps: continue
             if sts_ and m.get("status_id") not in sts_: continue
+            if ops and m.get("origin_port_id") not in ops: continue
+            if dps and m.get("destination_port_id") not in dps: continue
             if ocs and city_norm(rq["origin_city"]) not in ocs: continue
             if dcs and city_norm(rq["destination_city"]) not in dcs: continue
             if mawb and mawb.lower() not in ((m.get("international_mawb") or "") + " " + (m.get("domestic_mawb") or "")).lower():
@@ -11497,7 +11556,8 @@ def cost_summary(request: Request, date_from: Optional[str] = None, date_to: Opt
     account_id: Optional[str] = None, department_id: Optional[str] = None,
     origin_city: Optional[str] = None, destination_city: Optional[str] = None,
     vendor_id: Optional[str] = None, status_id: Optional[str] = None,
-    truck_type_id: Optional[str] = None, mawb: Optional[str] = None, ids: Optional[str] = None):
+    truck_type_id: Optional[str] = None, mawb: Optional[str] = None, ids: Optional[str] = None,
+    origin_port_id: Optional[str] = None, destination_port_id: Optional[str] = None):
     """Cost Analysis: one row per truck request with an equal share of its trip's cost, for trips
     whose Arrived pickup date is in the range (a trip that never arrived: its Foul Trip date).
     ids = several Trip IDs / Request #s (commas, spaces or new lines) - then the dates are optional.
@@ -11507,7 +11567,7 @@ def cost_summary(request: Request, date_from: Optional[str] = None, date_to: Opt
     if not _id_tokens(ids) and not (date_from and date_to):
         raise HTTPException(400, "Fill in the Arrived Pickup date range, or search by Trip ID / Request #")
     return cost_trips(date_from, date_to, account_id, department_id, origin_city, destination_city,
-                      vendor_id, status_id, truck_type_id, mawb, ids)
+                      vendor_id, status_id, truck_type_id, mawb, ids, origin_port_id, destination_port_id)
 
 BULK_COST_FIELDS = ("toll_fee", "management_fee", "fuel", "parking", "miscellaneous", "manpower",
                     "toll", "welfare", "wh_rental", "toll_fee_easytrip", "toll_fee_autosweep")
