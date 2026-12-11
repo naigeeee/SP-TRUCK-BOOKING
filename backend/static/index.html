@@ -2197,10 +2197,12 @@ async function reorderDrop(rid,oldSeq,newSeq){
 }
 
 async function viewReq(id){
+  const seq=modalSeq;
   try{
     const res=await fetch('/api/requests/'+id);
     if(!res.ok)throw new Error(await apiErr(res));
     const r=await res.json();
+    if(seq!==modalSeq)return;   // closed while loading
     const v=x=>(x===null||x===undefined||x==='')?'-':esc(x);
     const f=(label,val)=>'<div class="vw-f"><label>'+label+'</label><p>'+val+'</p></div>';
     const sec=(title,icon,fields)=>'<div class="vw-sec"><h4><i class="fas fa-'+icon+'"></i> '+title+'</h4><div class="vw-grid">'+fields.join('')+'</div></div>';
@@ -2281,8 +2283,10 @@ function viewCount(kind,r){
 let editOrigStatus=null;
 async function editReq(id){
   editCtx=null;
+  const seq=modalSeq;   // the window was closed while loading -> stop, do not open it again
   try{
     const r=await(await fetch('/api/requests/'+id)).json();
+    if(seq!==modalSeq)return;
     editOrigStatus=r.status_id;
     const tripDateVal=(r.trip_date||'').slice(0,10);
     function toDT(v){if(!v)return'';const s=String(v).replace(' ','T').slice(0,16);return s}
@@ -2340,6 +2344,7 @@ async function editReq(id){
     document.getElementById('eFile').onchange=async()=>{const s=await saveReqForm(id);if(!s.ok){toast('Upload cancelled - '+(s.error||'save failed'),'error');return}const files=document.getElementById('eFile').files;for(const f of files){const fd=new FormData();fd.append('file',f);const ur=await fetch('/api/requests/'+id+'/attachments',{method:'POST',body:fd});if(ur.ok){toast(f.name+' uploaded')}else{const e=await ur.json().catch(()=>({}));toast(f.name+' upload failed: '+(e.detail||''),'error')}}editReq(id)};
     try{
       const tl=await(await fetch('/api/trucks')).json();
+      if(seq!==modalSeq)return;
       const curTruck=tl.find(t=>t.id===r.assigned_truck_id)||null;
       let vid=r.vendor_id||null;
       if(!vid&&curTruck)vid=curTruck.vendor_id;
@@ -2360,9 +2365,10 @@ async function editReq(id){
         }
       }
     }catch(e){}
+    if(seq!==modalSeq)return;
     document.getElementById('mFoot').innerHTML='<button class="btn btn-o" onclick="closeM()">Cancel</button><button class="btn btn-p" onclick="saveReq('+id+')"><i class="fas fa-save"></i> Save</button>';
     document.getElementById('overlay').classList.add('on');
-  }catch(e){toast('Failed','error')}
+  }catch(e){if(seq===modalSeq)toast('Failed','error')}
 }
 
 function collectReqForm(){
@@ -5148,7 +5154,10 @@ async function saveRoleVisibility(confirmed){
   }catch(e){toast('Failed to save','error')}
 }
 
-function closeM(){document.getElementById('overlay').classList.remove('on');const m=document.querySelector('#overlay .modal');if(m)m.classList.remove('wide')}
+/* modalSeq: bumped every time the pop-up is closed, so a window still loading (e.g. Edit Request waiting for
+   the truck list) does not open itself again after the user closed it. */
+let modalSeq=0;
+function closeM(){modalSeq++;document.getElementById('overlay').classList.remove('on');const m=document.querySelector('#overlay .modal');if(m)m.classList.remove('wide')}
 document.getElementById('overlay').addEventListener('click',e=>{if(e.target===e.currentTarget)e.stopPropagation()});
 
 /* ===================== Scanning app (mobile) ===================== */
